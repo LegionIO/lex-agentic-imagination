@@ -1,5 +1,8 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/imagination/settings'
+require 'legion/extensions/agentic/imagination/dream/helpers/constants'
+
 module Legion
   module Extensions
     module Agentic
@@ -9,18 +12,16 @@ module Legion
             class DreamStore
               attr_reader :agenda, :walk_results, :contradictions, :entropy_history
 
-              def initialize
+              def initialize(**)
                 @agenda          = []
                 @walk_results    = []
                 @contradictions  = []
                 @entropy_history = []
               end
 
-              def add_agenda_item(type:, content:, weight:)
-                unless Constants::AGENDA_ITEM_TYPES.include?(type)
-                  raise ArgumentError, "unknown agenda item type: #{type.inspect}; " \
-                                       "must be one of #{Constants::AGENDA_ITEM_TYPES.inspect}"
-                end
+              def add_agenda_item(type:, content:, weight:, **)
+                types = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Constants::AGENDA_ITEM_TYPES
+                raise ArgumentError, "unknown agenda item type: #{type.inspect}; must be one of #{types.inspect}" unless types.include?(type)
 
                 clamped_weight = weight.clamp(0.0, 1.0)
 
@@ -34,7 +35,7 @@ module Legion
                 trim_agenda!
               end
 
-              def record_walk_result(source_id:, path:, novelty_score:)
+              def record_walk_result(source_id:, path:, novelty_score:, **)
                 @walk_results << {
                   source_id:     source_id,
                   path:          path,
@@ -43,7 +44,7 @@ module Legion
                 }
               end
 
-              def record_contradiction(trace_ids:, domain:, resolution:)
+              def record_contradiction(trace_ids:, domain:, resolution:, **)
                 @contradictions << {
                   trace_ids:   trace_ids,
                   domain:      domain,
@@ -52,7 +53,7 @@ module Legion
                 }
               end
 
-              def record_entropy(entropy:, classification:, trend:)
+              def record_entropy(entropy:, classification:, trend:, **)
                 @entropy_history << {
                   entropy:        entropy,
                   classification: classification,
@@ -61,15 +62,16 @@ module Legion
                 }
               end
 
-              def expire_stale!
-                cutoff = Time.now.utc - Constants::DREAM_PARTITION_TTL
+              def expire_stale!(**)
+                cutoff = Time.now.utc - Legion::Extensions::Agentic::Imagination.settings[:dream][:partition_ttl]
                 @agenda.reject!         { |item| item[:created_at] < cutoff }
+                trim_agenda!
                 @walk_results.reject!   { |item| item[:discovered_at] < cutoff }
                 @contradictions.reject! { |item| item[:resolved_at] < cutoff }
                 @entropy_history.reject! { |item| item[:checked_at] < cutoff }
               end
 
-              def clear
+              def clear(**)
                 @agenda.clear
                 @walk_results.clear
                 @contradictions.clear
@@ -79,7 +81,7 @@ module Legion
               private
 
               def trim_agenda!
-                excess = @agenda.size - Constants::AGENDA_MAX_ITEMS
+                excess = @agenda.size - Legion::Extensions::Agentic::Imagination.settings[:dream][:agenda_max_items]
                 @agenda.shift(excess) if excess.positive?
               end
             end

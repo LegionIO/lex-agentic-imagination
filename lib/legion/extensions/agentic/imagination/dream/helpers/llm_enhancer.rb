@@ -3,6 +3,8 @@
 require 'timeout'
 require 'legion/logging/helper'
 require 'legion/extensions/agentic/imagination/version'
+require 'legion/extensions/agentic/imagination/settings'
+require 'legion/extensions/agentic/imagination/dream/helpers/constants'
 
 module Legion
   module Extensions
@@ -22,44 +24,49 @@ module Legion
               module_function
 
               def available?(**)
-                !!(defined?(Legion::LLM) && Legion::LLM.respond_to?(:started?) && Legion::LLM.started?)
+                # The optional LLM helper can define the namespace before the facade loads.
+                !!(defined?(Legion::LLM.started?) && Legion::LLM.started?)
               end
 
               # Resolve a contradiction between two traces using LLM reasoning.
               # Returns { resolution:, winner_id:, loser_id:, reasoning: } or
               #         { resolution: :unresolvable, trace_ids:, reasoning: }
-              def resolve_contradiction(trace_a, trace_b, strategy:, **)
+              def resolve_contradiction(trace_a:, trace_b:, strategy:, **)
                 prompt = build_contradiction_prompt(trace_a, trace_b, strategy)
 
-                text = llm_ask(prompt, operation: :resolve_contradiction)
+                text = llm_ask(prompt: prompt, operation: :resolve_contradiction)
                 parse_contradiction_response(text, trace_a, trace_b) if text
               end
 
               # Synthesize dream phase results into a coherent agenda narrative.
-              # Returns an array of { type:, content:, weight:, reasoning: } items.
-              def synthesize_agenda(unresolved_traces:, contradictions:, walk_results:, entropy:, **)
+              # Returns an array of { type:, content:, weight: } items.
+              def synthesize_agenda(unresolved_traces:, contradictions:, walk_results:, entropy:,
+                                    limit: Legion::Extensions::Agentic::Imagination.settings[:dream][:agenda_max_items], **)
+                return unless limit.positive?
+
                 prompt = build_agenda_prompt(
                   unresolved_traces: unresolved_traces,
                   contradictions:    contradictions,
                   walk_results:      walk_results,
-                  entropy:           entropy
+                  entropy:           entropy,
+                  limit:             limit
                 )
 
-                text = llm_ask(prompt, operation: :synthesize_agenda)
-                parse_agenda_response(text) if text
+                text = llm_ask(prompt: prompt, operation: :synthesize_agenda)
+                parse_agenda_response(text, limit: limit) if text
               end
 
               # Generate a narrative summary of the dream cycle for the journal.
               # Returns a markdown string.
-              def narrate_journal(results, phase_data, **)
+              def narrate_journal(results:, phase_data:, **)
                 prompt = build_journal_prompt(results, phase_data)
 
-                llm_ask(prompt, operation: :narrate_journal)
+                llm_ask(prompt: prompt, operation: :narrate_journal)
               end
 
               # --- Private helpers ---
 
-              def llm_ask(prompt, operation:, **)
+              def llm_ask(prompt:, operation:, **)
                 return unless available?
 
                 client = "lex-agentic-imagination/#{Legion::Extensions::Agentic::Imagination::VERSION}"
@@ -68,7 +75,7 @@ module Legion
                   class: name, client: client, user_agent: client,
                   requested_by: { type: :service, identity: 'gaia:mind', credential: :internal }
                 }
-                # This module needs a single response with tool calls disabled.
+                # llm_chat creates a session and cannot pass tool_choice to this one-shot call.
                 response = Legion::LLM.chat( # rubocop:disable Legion/HelperMigration/DirectLlm
                   message: prompt, system: DREAM_SYSTEM_PROMPT, caller: caller, debate: false,
                   tools: [], tool_choice: { mode: :none }
@@ -113,10 +120,12 @@ module Legion
               private_class_method :build_contradiction_prompt
 
               def parse_contradiction_response(text, trace_a, trace_b, **)
-                verdict_match = text.match(/VERDICT:\s*(WINNER_A|WINNER_B|UNRESOLVABLE)/i)
+                verdict_match = text.match(/^\s*VERDICT:\s*(WINNER_A|WINNER_B|UNRESOLVABLE)\s*$/i)
+                return unless verdict_match
+
                 reasoning_match = text.match(/REASONING:\s*(.+)/im)
 
-                verdict = verdict_match && verdict_match.captures.first.upcase.strip
+                verdict = verdict_match.captures.first.upcase
                 reasoning = (reasoning_match && reasoning_match.captures.first.strip) || text
 
                 case verdict
@@ -134,7 +143,7 @@ module Legion
               end
               private_class_method :parse_contradiction_response
 
-              def build_agenda_prompt(unresolved_traces:, contradictions:, walk_results:, entropy:)
+              def build_agenda_prompt(unresolved_traces:, contradictions:, walk_results:, entropy:, limit:)
                 sections = []
 
                 if unresolved_traces.any?
@@ -167,8 +176,8 @@ module Legion
                 end
 
                 <<~PROMPT
-                  Based on the following dream cycle results, form an agenda of 3-5 items
-                  the agent should focus on. Each item should have a type, content, and weight.
+                  Form an agenda from the following dream cycle results.
+                  Limit the number of agenda items to #{limit}. Give each a type, description and weight.
 
                   #{sections.join("\n\n")}
 
@@ -184,16 +193,21 @@ module Legion
               end
               private_class_method :build_agenda_prompt
 
-              def parse_agenda_response(text, **)
+              def parse_agenda_response(text, limit:)
                 items = []
-                text.scan(/ITEM:\s*(\w+)\s*\|\s*([\d.]+)\s*\|\s*(.+)/) do |type, weight, content|
-                  type_sym = type.strip.downcase.to_sym
+                text.each_line do |line|
+                  match = line.match(/ITEM:\s*(\w+)\s*\|\s*(\d*\.?\d+)\s*\|\s*(\S.*)/)
+                  next unless match
+
+                  type, weight, content = match.captures
+                  type_sym = type.downcase.to_sym
                   type_sym = :unresolved unless Legion::Extensions::Agentic::Imagination::Dream::Helpers::Constants::LLM_AGENDA_ITEM_TYPES.include?(type_sym)
                   items << {
                     type:    type_sym,
-                    weight:  weight.strip.to_f.clamp(0.0, 1.0),
+                    weight:  weight.to_f.clamp(0.0, 1.0),
                     content: { description: content.strip, source: :llm }
                   }
+                  break if items.size == limit
                 end
                 items.empty? ? nil : items
               end

@@ -9,10 +9,10 @@ module Legion
             module Agenda
               module_function
 
-              def build_from_phases(phase_outputs)
+              def build_from_phases(unresolved_traces: [], contradictions: [], walk_results: [], entropy: {}, **)
                 now   = Time.now.utc
 
-                items = Array(phase_outputs[:unresolved_traces]).map do |trace|
+                items = Array(unresolved_traces).map do |trace|
                   {
                     type:       :unresolved,
                     content:    { trace_id: trace[:trace_id] },
@@ -21,7 +21,7 @@ module Legion
                   }
                 end
 
-                Array(phase_outputs[:contradictions]).each do |contradiction|
+                Array(contradictions).each do |contradiction|
                   next unless contradiction[:resolution] == :unresolvable
 
                   items << {
@@ -32,7 +32,7 @@ module Legion
                   }
                 end
 
-                Array(phase_outputs[:walk_results]).each do |result|
+                Array(walk_results).each do |result|
                   items << {
                     type:       :curious,
                     content:    { trace_id: result[:trace_id], path: result[:path] },
@@ -41,7 +41,6 @@ module Legion
                   }
                 end
 
-                entropy = phase_outputs[:entropy] || {}
                 if entropy[:classification] == :high_entropy && entropy[:trend] == :rising
                   items << {
                     type:       :corrective,
@@ -54,11 +53,12 @@ module Legion
                 items
               end
 
-              def to_semantic_traces(agenda_items)
+              def to_semantic_traces(agenda_items:, partition_id: nil, **)
                 agenda_items.map do |item|
                   Legion::Extensions::Agentic::Memory::Trace::Helpers::Trace.new_trace(
                     type:                :semantic,
                     content_payload:     { dream_agenda: item[:type], **item[:content] },
+                    partition_id:        partition_id,
                     emotional_intensity: item[:weight],
                     domain_tags:         ["dream:#{item[:type]}"],
                     origin:              :direct_experience

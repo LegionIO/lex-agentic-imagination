@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/actors/every'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,12 +9,13 @@ module Legion
         module MentalSimulation
           module Actor
             class Maintenance < Legion::Extensions::Actors::Every
-              def runner_class = Runners::MentalSimulation
+              # Prune only the simulations owned by this process.
+              time 300
+              use_runner false
+              check_subtask false
+
+              def runner_class = Legion::Extensions::Agentic::Imagination::MentalSimulation::Runners::MentalSimulation
               def runner_function = 'prune_completed'
-              def time = 300
-              def use_runner? = false
-              def check_subtask? = false
-              def generate_task? = false
             end
           end
         end

@@ -30,29 +30,76 @@ Domain consolidation gem for imagination, creativity, and offline simulation. Bu
 | `Imagination::Liminal` | `lex-cognitive-liminal` | Threshold and transition states |
 | `Imagination::Constellation` | `lex-cognitive-constellation` | Pattern recognition across dispersed concepts |
 
-## Actors
-
-- `Imagination::Dream::Actor::DreamCycle` runs `execute_dream_cycle` every 300 seconds.
-- `Imagination::MentalSimulation::Actor::Maintenance` removes at most one completed, failed or aborted simulation every 300 seconds. It preserves pending simulations.
-- `Imagination::TimeTravel::Actor::Maintenance` calls `Runners::MentalTimeTravel.update_mental_time_travel` every 60 seconds.
-- `Imagination::Prospection::Actor::Decay` runs `update_prospection` every 300 seconds.
-
-### Dream agenda
-
-The scheduled cycle needs a memory store. When Legion LLM is available, it uses
-`Legion::LLM.chat` with tool calls disabled. If the model is unavailable or
-returns no usable agenda, the cycle derives items from memory and phase results.
-
-The dream's own items take priority in the five-item agenda. If Mind Growth is
-loaded, its highest-weight `architectural_gap` findings fill the remaining slots.
-Consolidation preserves their category, model and coverage as semantic traces.
-The journal is written under `logs/dreams` in the host's working directory.
-
 ## Installation
+
+Use Ruby 3.4 or later. Add the second gem for dream cycles.
 
 ```ruby
 gem 'lex-agentic-imagination'
+gem 'lex-agentic-memory', '>= 0.2.4'
 ```
+
+## Scheduled work
+
+The LegionIO host discovers the following local timers. A standalone client runs only when called.
+
+| Component | Interval | Operation |
+|---|---|---|
+| Dream | 300 seconds | `execute_dream_cycle` processes nine phases when a Memory store is available. |
+| Mental simulation | 300 seconds | `prune_completed` removes at most one completed, failed or aborted simulation and reports the count. Pending simulations stay in the engine. |
+| Time travel | 60 seconds | `update_mental_time_travel` decays waypoint vividness. |
+| Prospection | 300 seconds | `update_prospection` applies decay to scenarios. |
+
+Callers using the time travel runner directly should use
+`Legion::Extensions::Agentic::Imagination::TimeTravel::Runners::MentalTimeTravel`.
+
+### Dream agenda
+
+When the optional Legion LLM service has started, the dream uses one
+`Legion::LLM.chat` request per agenda, contradiction or journal narrative, with
+tool calls disabled. If the model is unavailable or returns no usable agenda,
+the cycle derives items from memory and phase results.
+
+The dream's own items take priority in the agenda. If Mind Growth is
+loaded, its highest-weight `architectural_gap` findings fill the remaining slots.
+Consolidation preserves their category, model and coverage as semantic traces.
+Self, Language and Apollo provide optional identity, reflection, narration and
+knowledge promotion. A missing Memory store skips the cycle.
+
+### Run one cycle
+
+This example uses an injected store and disables journal writes for the call.
+
+```ruby
+require 'legion/extensions/agentic/memory/trace'
+require 'legion/extensions/agentic/imagination'
+
+store = Legion::Extensions::Agentic::Memory::Trace::Helpers::Store.new
+memory = Legion::Extensions::Agentic::Memory::Trace::Client.new(store: store)
+client = Legion::Extensions::Agentic::Imagination::Dream::Client.new(memory: memory)
+Legion::Settings.with_overlay(extensions: { agentic: { imagination: { dream: { journal_enabled: false } } } }) do
+  result = client.execute_dream_cycle
+  result[:phases][:consolidation_commit][:traces_written]
+end
+```
+
+### Dream settings
+
+Set these keys under `extensions.agentic.imagination.dream`. Overrides apply
+to both the scheduled runner and standalone clients.
+
+| Key | Default | Effect |
+|---|---|---|
+| `agenda_max_items` | `5` | Maximum retained items. Zero skips agenda generation. |
+| `association_walk_hops` | `12` | Maximum walk depth. Zero skips traversal. |
+| `association_novelty_threshold` | `0.65` | Minimum score for a new association. |
+| `consolidation_candidate_threshold` | `5` | Minimum reinforcement count for a weakened episodic trace. |
+| `contradiction_resolution_strategy` | `recency_weighted` | Recency or intensity weighting for mechanical decisions. |
+| `contradiction_valence_threshold` | `0.3` | Minimum absolute valence on both traces. |
+| `contradiction_resolution_margin` | `0.1` | Scores within this margin remain unresolved. |
+| `partition_ttl` | `604800` | Lifetime in seconds for temporary dream records. |
+| `journal_enabled` | `true` | Set to `false` to skip journal narration and disk writes. |
+| `journal_directory` | `logs/dreams` | Relative paths resolve against the working directory at write time. |
 
 ## Development
 

@@ -3,8 +3,8 @@
 RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Runners::DreamCycle do
   let(:memory_store)    { Legion::Extensions::Agentic::Memory::Trace::Helpers::Store.new }
   let(:memory_client)   { Legion::Extensions::Agentic::Memory::Trace::Client.new(store: memory_store) }
-  let(:identity_client) { Legion::Extensions::Identity::Client.new }
-  let(:emotion_client)  { Legion::Extensions::Emotion::Client.new }
+  let(:identity_client) { Legion::Extensions::Agentic::Self::Identity::Client.new }
+  let(:emotion_client)  { Legion::Extensions::Agentic::Affect::Emotion::Client.new }
   let(:client) do
     Legion::Extensions::Agentic::Imagination::Dream::Client.new(
       memory:   memory_client,
@@ -26,13 +26,28 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Runners::DreamCy
 
     it 'returns completed status' do
       result = client.execute_dream_cycle
-      expect(result[:status]).to eq(:completed)
+      expect(result).to include(status: :completed, success: true)
+    end
+
+    it 'skips a cycle when the optional Memory client is missing' do
+      hide_const('Legion::Extensions::Agentic::Memory::Trace::Client')
+      expect(described_class.execute_dream_cycle).to include(status: :skipped, reason: :memory_not_available)
+    end
+
+    it 'reports runtime phase failures and preserves their phase names' do
+      error = IOError.new('unavailable')
+      allow(client).to receive(:phase_association_walk).and_raise(error)
+      expect(client).to receive(:handle_exception).with(error, level: :error, operation: :association_walk)
+      result = client.execute_dream_cycle
+      expect(result[:success]).to be(false)
+      expect(result[:phases][:association_walk]).to eq(error: 'unavailable')
+      expect(result[:phases]).to have_key(:consolidation_commit)
     end
   end
 
   describe '#phase_memory_audit' do
     before do
-      3.times { |i| memory_store.store(trace_helper.new_trace(type: :episodic, content_payload: { i: i })) }
+      3.times { |i| memory_store.write_trace(trace: trace_helper.new_trace(type: :episodic, content_payload: { i: i })) }
     end
 
     it 'runs decay and migration' do
@@ -45,9 +60,9 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Runners::DreamCy
       t = trace_helper.new_trace(type: :episodic, content_payload: {})
       t[:reinforcement_count] = 10
       t[:strength] = 0.3
-      memory_store.store(t)
+      memory_store.write_trace(trace: t)
       client.phase_memory_audit
-      expect(memory_store.get(t[:trace_id])[:consolidation_candidate]).to be true
+      expect(memory_store.trace(trace_id: t[:trace_id])[:consolidation_candidate]).to be true
     end
   end
 
@@ -55,8 +70,8 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Runners::DreamCy
     it 'returns walk results when unresolved traces exist' do
       t1 = trace_helper.new_trace(type: :episodic, content_payload: {}, emotional_intensity: 0.8, unresolved: true)
       t2 = trace_helper.new_trace(type: :semantic, content_payload: {})
-      memory_store.store(t1)
-      memory_store.store(t2)
+      memory_store.write_trace(trace: t1)
+      memory_store.write_trace(trace: t2)
       t1[:associated_traces] << t2[:trace_id]
       t2[:associated_traces] << t1[:trace_id]
       result = client.phase_association_walk
@@ -64,7 +79,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Runners::DreamCy
     end
 
     it 'returns empty when no unresolved traces' do
-      memory_store.store(trace_helper.new_trace(type: :episodic, content_payload: {}))
+      memory_store.write_trace(trace: trace_helper.new_trace(type: :episodic, content_payload: {}))
       result = client.phase_association_walk
       expect(result[:walk_results]).to be_empty
     end
@@ -77,8 +92,8 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Runners::DreamCy
       t2 = trace_helper.new_trace(type: :trust, content_payload: {},
                                   domain_tags: ['reliability'], emotional_valence: -0.7, emotional_intensity: 0.2)
       t2[:last_reinforced] = Time.now.utc - 86_400
-      memory_store.store(t1)
-      memory_store.store(t2)
+      memory_store.write_trace(trace: t1)
+      memory_store.write_trace(trace: t2)
       result = client.phase_contradiction_resolution
       expect(result[:detected]).to be >= 1
     end
@@ -95,7 +110,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Runners::DreamCy
   describe '#phase_agenda_formation' do
     it 'builds agenda from collected phase data' do
       t = trace_helper.new_trace(type: :episodic, content_payload: {}, unresolved: true, emotional_intensity: 0.7)
-      memory_store.store(t)
+      memory_store.write_trace(trace: t)
       client.phase_memory_audit
       client.phase_association_walk
       client.phase_contradiction_resolution
@@ -132,7 +147,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Runners::DreamCy
       end
 
       it 'fills only spare agenda slots with the highest-weight gaps' do
-        limit = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Constants::AGENDA_MAX_ITEMS
+        limit = Legion::Extensions::Agentic::Imagination.settings[:dream][:agenda_max_items]
         original = Array.new(limit - 1) { |i| { type: :curious, content: { description: "question #{i}" }, weight: 0.3 } }
         allow(Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnhancer).to receive(:available?).and_return(true)
         allow(Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnhancer)
@@ -145,7 +160,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Runners::DreamCy
       end
 
       it 'keeps a full agenda intact without running gap analysis' do
-        limit = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Constants::AGENDA_MAX_ITEMS
+        limit = Legion::Extensions::Agentic::Imagination.settings[:dream][:agenda_max_items]
         limit.times { |index| client.dream_store.add_agenda_item(type: :curious, content: { index: index }, weight: 0.5) }
         before = client.dream_store.agenda.dup
 
@@ -183,11 +198,49 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Runners::DreamCy
   end
 
   describe '#phase_consolidation_commit' do
+    it 'writes to the supplied partition instead of the default store' do
+      other = Legion::Extensions::Agentic::Memory::Trace::Helpers::Store.new(partition_id: 'other')
+      client.dream_store.add_agenda_item(type: :curious, content: { path: %w[a b] }, weight: 0.8)
+      expect(client.phase_consolidation_commit(store: other)).to include(traces_written: 1)
+      expect(other.all_traces.first[:partition_id]).to eq('other')
+      expect(memory_store.count).to eq(0)
+    end
+
+    it 'does not count a rejected trace or discard the pending observation' do
+      client.dream_store.add_agenda_item(type: :curious, content: {}, weight: 0.8)
+      allow(memory_store).to receive(:write_trace).and_return(nil)
+      expect(client.phase_consolidation_commit).to include(traces_written: 0, dream_store_cleared: false, error: :trace_write_failed)
+      expect(client.dream_store.agenda.size).to eq(1)
+    end
+
+    it 'leaves unresolved traces pending when agenda generation is disabled' do
+      trace = trace_helper.new_trace(type: :episodic, content_payload: {}, unresolved: true)
+      memory_store.write_trace(trace: trace)
+      Legion::Settings.with_overlay(extensions: { agentic: { imagination: { dream: { agenda_max_items: 0 } } } }) do
+        result = client.execute_dream_cycle
+        expect(result[:phases][:consolidation_commit][:traces_written]).to eq(0)
+      end
+      expect(memory_store.trace(trace_id: trace[:trace_id])[:unresolved]).to be(true)
+    end
+
     it 'writes agenda traces to memory and clears dream store' do
       client.dream_store.add_agenda_item(type: :curious, content: { path: %w[a b] }, weight: 0.8)
       result = client.phase_consolidation_commit
-      expect(result[:traces_written]).to be >= 0
+      expect(result[:traces_written]).to eq(1)
       expect(result[:dream_store_cleared]).to be true
+    end
+  end
+
+  describe '#phase_knowledge_promotion' do
+    it 'counts only successful writes through the optional Apollo runner' do
+      knowledge = Module.new
+      stub_const('Legion::Extensions::Apollo::Runners::Knowledge', knowledge)
+      allow(knowledge).to receive(:handle_ingest).and_return(
+        { success: false, error: 'apollo_data_not_available' }, { success: true, entry_id: 3 }
+      )
+      data = { contradictions: [{ resolution: :resolved, reasoning: 'one' }, { resolution: :resolved, reasoning: 'two' }] }
+      expect(client.phase_knowledge_promotion(data: data)).to eq(promoted: 1)
+      expect(knowledge).to have_received(:handle_ingest).twice
     end
   end
 end

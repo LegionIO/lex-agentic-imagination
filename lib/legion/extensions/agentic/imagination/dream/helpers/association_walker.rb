@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/imagination/settings'
+
 module Legion
   module Extensions
     module Agentic
@@ -9,15 +11,18 @@ module Legion
             module AssociationWalker
               module_function
 
-              def walk(store:, start_id:, max_hops: Constants::ASSOCIATION_WALK_HOPS,
-                       novelty_threshold: Constants::ASSOCIATION_NOVELTY_THRESHOLD,
+              def walk(store:, start_id:, max_hops: Legion::Extensions::Agentic::Imagination.settings[:dream][:association_walk_hops],
+                       novelty_threshold: Legion::Extensions::Agentic::Imagination.settings[:dream][:association_novelty_threshold],
                        known_paths: Set.new, **)
+                return [] unless max_hops.positive?
+
                 raw = store.walk_associations(start_id: start_id, max_hops: max_hops)
 
                 raw.filter_map do |result|
                   score = compute_novelty(
                     path:        result[:path],
                     depth:       result[:depth],
+                    max_hops:    max_hops,
                     store:       store,
                     known_paths: known_paths
                   )
@@ -27,7 +32,7 @@ module Legion
                 end
               end
 
-              def select_start_trace(store:)
+              def select_start_trace(store:, **)
                 # Prefer episodic unresolved traces, fall back to any high-intensity unresolved
                 candidates = store.all_traces.select do |t|
                   t[:unresolved] == true ||
@@ -37,19 +42,19 @@ module Legion
                 candidates.max_by { |t| t[:emotional_intensity] }
               end
 
-              def compute_novelty(path:, depth:, store:, known_paths:)
+              def compute_novelty(path:, depth:, max_hops:, store:, known_paths:)
                 path_key = path.join('->')
                 return 0.0 if known_paths.include?(path_key)
 
-                depth_factor = depth / Constants::ASSOCIATION_WALK_HOPS.to_f
+                depth_factor = depth / max_hops.to_f
 
-                type_diversity = path.filter_map { |id| store.get(id)&.dig(:trace_type) }.uniq.size
+                type_diversity = path.filter_map { |id| store.trace(trace_id: id)&.dig(:trace_type) }.uniq.size
                 type_factor    = type_diversity / path.size.to_f
 
                 ((depth_factor * 0.4) + (type_factor * 0.6)).clamp(0.0, 1.0)
               end
 
-              private :compute_novelty
+              private_class_method :compute_novelty
             end
           end
         end

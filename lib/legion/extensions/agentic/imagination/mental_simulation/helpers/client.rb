@@ -6,10 +6,10 @@ module Legion
       module Imagination
         module MentalSimulation
           class Client
-            include Runners::MentalSimulation
+            include Legion::Extensions::Agentic::Imagination::MentalSimulation::Runners::MentalSimulation
 
             def initialize(**)
-              @engine = Helpers::SimulationEngine.new
+              @engine = Legion::Extensions::Agentic::Imagination::MentalSimulation::Helpers::SimulationEngine.new
             end
 
             private

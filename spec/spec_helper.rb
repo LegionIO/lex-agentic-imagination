@@ -29,11 +29,30 @@ module Legion
 
     module Actors
       class Every
-        include Helpers::Lex
+        include Legion::Extensions::Helpers::Lex
+
+        def self.time(seconds)
+          define_method(:time) { seconds }
+        end
+
+        def self.use_runner(value)
+          define_method(:use_runner?) { value }
+        end
+
+        def self.check_subtask(value)
+          define_method(:check_subtask?) { value }
+        end
+
+        def generate_task? = false
+        def run_now? = false
+
+        def runner_class
+          Object.const_get(self.class.name.sub('::Actor::', '::Runners::'), false)
+        end
       end
 
       class Once
-        include Helpers::Lex
+        include Legion::Extensions::Helpers::Lex
       end
     end
   end
@@ -44,10 +63,8 @@ $LOADED_FEATURES << 'legion/extensions/actors/once'
 
 require 'legion/extensions/agentic/memory/trace'
 require 'legion/extensions/agentic/memory/trace/client'
-require 'legion/extensions/identity'
-require 'legion/extensions/identity/client'
-require 'legion/extensions/emotion'
-require 'legion/extensions/emotion/client'
+require 'legion/extensions/agentic/self/identity/client'
+require 'legion/extensions/agentic/affect/emotion/client'
 require 'legion/extensions/tick'
 require 'legion/extensions/tick/client'
 require 'legion/extensions/agentic/imagination'

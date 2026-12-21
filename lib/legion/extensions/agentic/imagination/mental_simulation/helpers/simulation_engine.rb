@@ -7,26 +7,25 @@ module Legion
         module MentalSimulation
           module Helpers
             class SimulationEngine
-              include Constants
-
-              def initialize
+              def initialize(**)
                 @simulations = {}
                 @history     = []
               end
 
-              def create_simulation(label:, domain:)
-                prune_simulations if @simulations.size >= MAX_SIMULATIONS
-                sim = Simulation.new(label: label, domain: domain)
+              def create_simulation(label:, domain:, **)
+                prune_simulations if @simulations.size >= Legion::Extensions::Agentic::Imagination::MentalSimulation::Helpers::Constants::MAX_SIMULATIONS
+                sim = Legion::Extensions::Agentic::Imagination::MentalSimulation::Helpers::Simulation.new(label: label, domain: domain)
                 @simulations[sim.id] = sim
                 sim
               end
 
               def add_simulation_step(simulation_id:, action:, predicted_outcome: :success,
-                                      confidence: 0.5, risk: 0.1, preconditions: [], postconditions: [])
+                                      confidence: 0.5, risk: 0.1, preconditions: [], postconditions: [], **)
                 sim = @simulations[simulation_id]
                 return { error: :simulation_not_found } unless sim
 
-                return { error: :max_steps_reached, max: MAX_STEPS_PER_SIM } if sim.step_count >= MAX_STEPS_PER_SIM
+                max = Legion::Extensions::Agentic::Imagination::MentalSimulation::Helpers::Constants::MAX_STEPS_PER_SIM
+                return { error: :max_steps_reached, max: max } if sim.step_count >= max
 
                 step = sim.add_step(
                   action:            action,
@@ -39,7 +38,7 @@ module Legion
                 { added: true, step_id: step.id, step_count: sim.step_count }
               end
 
-              def run_simulation(simulation_id:)
+              def run_simulation(simulation_id:, **)
                 sim = @simulations[simulation_id]
                 return { error: :simulation_not_found } unless sim
 
@@ -58,7 +57,7 @@ module Legion
                 }
               end
 
-              def abort_simulation(simulation_id:)
+              def abort_simulation(simulation_id:, **)
                 sim = @simulations[simulation_id]
                 return { error: :simulation_not_found } unless sim
 
@@ -66,7 +65,7 @@ module Legion
                 { simulation_id: sim.id, state: sim.state, aborted: true }
               end
 
-              def assess_simulation(simulation_id:)
+              def assess_simulation(simulation_id:, **)
                 sim = @simulations[simulation_id]
                 return { error: :simulation_not_found } unless sim
 
@@ -85,32 +84,32 @@ module Legion
                 }
               end
 
-              def favorable_simulations
+              def favorable_simulations(**)
                 @simulations.values.select(&:favorable?)
               end
 
-              def failed_simulations
+              def failed_simulations(**)
                 @simulations.values.select { |s| s.state == :failed }
               end
 
-              def simulations_by_domain(domain:)
+              def simulations_by_domain(domain:, **)
                 sym = domain.to_sym
                 @simulations.values.select { |s| s.domain == sym }
               end
 
-              def riskiest_simulations(limit: 5)
+              def riskiest_simulations(limit: 5, **)
                 @simulations.values
                             .sort_by { |s| -s.cumulative_risk }
                             .first(limit)
               end
 
-              def most_confident(limit: 5)
+              def most_confident(limit: 5, **)
                 @simulations.values
                             .sort_by { |s| -s.overall_confidence }
                             .first(limit)
               end
 
-              def to_h
+              def to_h(**)
                 {
                   total_simulations: @simulations.size,
                   history_size:      @history.size,
@@ -132,7 +131,8 @@ module Legion
 
               def archive_simulation(sim)
                 @history << { simulation_id: sim.id, state: sim.state, archived_at: Time.now.utc }
-                @history.shift while @history.size > MAX_HISTORY
+                excess = @history.size - Legion::Extensions::Agentic::Imagination::MentalSimulation::Helpers::Constants::MAX_HISTORY
+                @history.shift(excess) if excess.positive?
               end
             end
           end

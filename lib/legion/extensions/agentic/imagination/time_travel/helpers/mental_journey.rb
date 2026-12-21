@@ -9,12 +9,14 @@ module Legion
         module TimeTravel
           module Helpers
             class MentalJourney
+              class InvalidJourneyType < ArgumentError; end
+
               attr_reader :id, :journey_type, :domain, :destination_description,
                           :temporal_target, :waypoints, :state, :perspective,
                           :created_at, :narrative_coherence
 
               def initialize(journey_type:, domain:, destination_description:,
-                             temporal_target:, perspective: :field)
+                             temporal_target:, perspective: :field, **)
                 @id                      = SecureRandom.uuid
                 @journey_type            = validate_journey_type!(journey_type)
                 @domain                  = domain
@@ -27,11 +29,13 @@ module Legion
                 @narrative_coherence     = 0.0
               end
 
-              def add_waypoint(description:, temporal_distance:, vividness: Constants::DEFAULT_VIVIDNESS,
-                               emotional_charge: 0.0, confidence: Constants::DEFAULT_VIVIDNESS, constructed: false)
-                return false if @waypoints.size >= Constants::MAX_WAYPOINTS_PER_JOURNEY
+              def add_waypoint(description:, temporal_distance:,
+                               vividness: Legion::Extensions::Agentic::Imagination::TimeTravel::Helpers::Constants::DEFAULT_VIVIDNESS,
+                               confidence: Legion::Extensions::Agentic::Imagination::TimeTravel::Helpers::Constants::DEFAULT_VIVIDNESS,
+                               emotional_charge: 0.0, constructed: false, **)
+                return false if @waypoints.size >= Legion::Extensions::Agentic::Imagination::TimeTravel::Helpers::Constants::MAX_WAYPOINTS_PER_JOURNEY
 
-                wp = TemporalWaypoint.new(
+                wp = Legion::Extensions::Agentic::Imagination::TimeTravel::Helpers::TemporalWaypoint.new(
                   index:             @waypoints.size,
                   description:       description,
                   temporal_distance: temporal_distance,
@@ -45,21 +49,21 @@ module Legion
                 true
               end
 
-              def travel
+              def travel(**)
                 return false unless @state == :planning
 
                 @state = :traveling
                 true
               end
 
-              def arrive
+              def arrive(**)
                 return false unless @state == :traveling
 
                 @state = :arrived
                 true
               end
 
-              def reflect
+              def reflect(**)
                 return false unless @state == :arrived
 
                 @state = :reflecting
@@ -67,43 +71,43 @@ module Legion
                 true
               end
 
-              def complete
+              def complete(**)
                 return false unless @state == :reflecting
 
                 @state = :completed
                 true
               end
 
-              def emotional_arc
+              def emotional_arc(**)
                 @waypoints.map(&:emotional_charge)
               end
 
-              def confabulation_rate
+              def confabulation_rate(**)
                 return 0.0 if @waypoints.empty?
 
                 constructed = @waypoints.count(&:constructed_detail)
                 constructed.to_f / @waypoints.size
               end
 
-              def aggregate_vividness
+              def aggregate_vividness(**)
                 return 0.0 if @waypoints.empty?
 
                 @waypoints.sum(&:vividness) / @waypoints.size
               end
 
-              def retrospective?
+              def retrospective?(**)
                 @journey_type == :retrospection
               end
 
-              def prospective?
+              def prospective?(**)
                 @journey_type == :prospection
               end
 
-              def decay_vividness
+              def decay_vividness(**)
                 @waypoints.each(&:decay_vividness!)
               end
 
-              def to_h
+              def to_h(**)
                 {
                   id:                      @id,
                   journey_type:            @journey_type,
@@ -131,14 +135,16 @@ module Legion
 
               def validate_journey_type!(type)
                 sym = type.to_sym
-                raise ArgumentError, "invalid journey_type: #{type}" unless Constants::JOURNEY_TYPES.include?(sym)
+                unless Legion::Extensions::Agentic::Imagination::TimeTravel::Helpers::Constants::JOURNEY_TYPES.include?(sym)
+                  raise InvalidJourneyType, "invalid journey_type: #{type}"
+                end
 
                 sym
               end
 
               def validate_perspective!(perspective)
                 sym = perspective.to_sym
-                Constants::TEMPORAL_PERSPECTIVES.include?(sym) ? sym : :field
+                Legion::Extensions::Agentic::Imagination::TimeTravel::Helpers::Constants::TEMPORAL_PERSPECTIVES.include?(sym) ? sym : :field
               end
             end
           end

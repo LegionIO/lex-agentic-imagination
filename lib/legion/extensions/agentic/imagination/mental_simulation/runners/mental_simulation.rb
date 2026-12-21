@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,8 +9,8 @@ module Legion
         module MentalSimulation
           module Runners
             module MentalSimulation
-              include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers, false) &&
-                                                          Legion::Extensions::Helpers.const_defined?(:Lex, false)
+              include Legion::Logging::Helper
+              extend self
 
               def create_mental_simulation(label:, domain:, **)
                 sim = engine.create_simulation(label: label, domain: domain)
@@ -87,7 +89,7 @@ module Legion
               private
 
               def engine
-                @engine ||= Helpers::SimulationEngine.new
+                @engine ||= Legion::Extensions::Agentic::Imagination::MentalSimulation::Helpers::SimulationEngine.new
               end
             end
           end

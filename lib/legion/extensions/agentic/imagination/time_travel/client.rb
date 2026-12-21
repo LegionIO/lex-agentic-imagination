@@ -17,7 +17,7 @@ module Legion
             attr_reader :traveler
 
             def initialize(traveler: nil, **)
-              @traveler = traveler || Helpers::TimeTraveler.new
+              @traveler = traveler || Legion::Extensions::Agentic::Imagination::TimeTravel::Helpers::TimeTraveler.new
             end
           end
         end

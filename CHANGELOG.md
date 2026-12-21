@@ -8,10 +8,16 @@
 - Accept Mind Growth's `architectural_gap` items, fill open agenda slots by weight and preserve the dream's own items. Report the actual retained count and keep architecture findings distinct from model-generated items.
 - Route dream agenda formation, contradiction resolution and journal narration through the standard Legion LLM chat call. Report provider failures through the logging helper and retain the mechanical agenda fallback.
 - Let simulation maintenance prune the oldest terminal simulation and return a count without discarding pending work.
-- Align `Runners::MentalTimeTravel` with its filename so the host discovers its maintenance timer.
+- Align `Legion::Extensions::Agentic::Imagination::TimeTravel::Runners::MentalTimeTravel` with its filename so the host discovers its maintenance timer.
+- Keep each scheduled dream's phase results separate. Report runtime failures through the native logging helper and propagate programming errors. Count only accepted Memory writes and confirmed Apollo promotions.
+
+### Changed
+- Read dream defaults from `extensions.agentic.imagination.dream` at execution time, including the agenda limit and journal directory. Direct clients use the same settings as the host.
+- Pass named arguments to the agenda, contradiction and journal helpers. Use Memory's public client and keyword trace APIs for both injected stores and scheduled cycles.
 
 ### Dependencies
-- Require `legion-logging` 1.4.3 or later for structured exception reporting.
+- Require `legion-logging` 1.4.3 or later for structured exception reporting and `legion-settings` 1.4.5 or later for native extension defaults.
+- Dream cycles use the optional `lex-agentic-memory` 0.2.4 or later. Tests use the consolidated Self and Affect clients.
 
 ## [0.1.13]
 

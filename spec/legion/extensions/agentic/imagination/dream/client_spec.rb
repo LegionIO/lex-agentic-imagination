@@ -2,8 +2,8 @@
 
 RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Client do
   let(:memory_client)   { Legion::Extensions::Agentic::Memory::Trace::Client.new }
-  let(:identity_client) { Legion::Extensions::Identity::Client.new }
-  let(:emotion_client)  { Legion::Extensions::Emotion::Client.new }
+  let(:identity_client) { Legion::Extensions::Agentic::Self::Identity::Client.new }
+  let(:emotion_client)  { Legion::Extensions::Agentic::Affect::Emotion::Client.new }
 
   describe '#initialize' do
     it 'accepts dependency injection' do

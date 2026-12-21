@@ -1,6 +1,9 @@
 # frozen_string_literal: true
 
 require 'fileutils'
+require 'legion/logging/helper'
+require 'legion/extensions/agentic/imagination/settings'
+require 'legion/extensions/agentic/imagination/dream/helpers/llm_enhancer'
 
 module Legion
   module Extensions
@@ -11,27 +14,29 @@ module Legion
             module DreamJournal
               extend Legion::Logging::Helper
 
-              JOURNAL_DIR = File.join(Dir.pwd, 'logs', 'dreams')
-
               module_function
 
-              def write_entry(results:, phase_data:, dream_store:)
-                FileUtils.mkdir_p(JOURNAL_DIR)
+              def write_entry(results:, phase_data:, **)
+                dream = Legion::Extensions::Agentic::Imagination.settings[:dream]
+                return unless dream[:journal_enabled]
 
-                timestamp = Time.now.utc.strftime('%Y-%m-%d_%H%M%S')
-                path = File.join(JOURNAL_DIR, "dream-#{timestamp}.md")
+                directory = File.expand_path(dream[:journal_directory])
+                FileUtils.mkdir_p(directory)
 
-                content = build_entry(results, phase_data, dream_store)
+                timestamp = Time.now.utc.strftime('%Y-%m-%d_%H%M%S_%9N')
+                path = File.join(directory, "dream-#{timestamp}.md")
+
+                content = build_entry(results: results, phase_data: phase_data)
                 File.write(path, content)
 
                 log.info("[dream] journal written to #{path}")
                 path
-              rescue StandardError => e
-                log.warn("[dream] journal write failed: #{e.message}")
+              rescue IOError, SystemCallError => e
+                handle_exception(e, level: :warn, operation: :write_dream_journal)
                 nil
               end
 
-              def build_entry(results, phase_data, _dream_store)
+              def build_entry(results:, phase_data:, **)
                 lines = ["# Dream Cycle — #{Time.now.utc.strftime('%Y-%m-%d %H:%M:%S UTC')}", '']
                 section_narrative(lines, results, phase_data)
                 section_memory_audit(lines, results, phase_data)
@@ -46,9 +51,9 @@ module Legion
               end
 
               def section_narrative(lines, results, phase_data)
-                return unless LlmEnhancer.available?
+                return unless Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnhancer.available?
 
-                narrative = LlmEnhancer.narrate_journal(results, phase_data)
+                narrative = Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnhancer.narrate_journal(results: results, phase_data: phase_data)
                 return unless narrative
 
                 lines << '## Reflection'
@@ -57,8 +62,6 @@ module Legion
                 lines << ''
                 lines << '---'
                 lines << ''
-              rescue StandardError => e
-                log.debug("[dream] journal narrative skipped: #{e.message}")
               end
 
               def section_memory_audit(lines, results, phase_data)
