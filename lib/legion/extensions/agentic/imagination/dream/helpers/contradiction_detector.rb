@@ -58,11 +58,12 @@ module Legion
                 end
 
                 now = Time.now.utc
-                winner[:strength]         = [winner[:strength] + 0.1, 1.0].min
+                change = Legion::Extensions::Agentic::Imagination.settings[:dream][:contradiction_strength_change]
+                winner[:strength]         = [winner[:strength] + change, 1.0].min
                 winner[:peak_strength]    = [winner[:peak_strength], winner[:strength]].max
                 winner[:last_reinforced]  = now
 
-                loser[:strength] = [loser[:strength] - 0.1, 0.0].max
+                loser[:strength] = [loser[:strength] - change, 0.0].max
                 store.write_trace(trace: winner)
                 store.write_trace(trace: loser)
 
@@ -72,11 +73,9 @@ module Legion
               def resolution_score(trace, strategy)
                 recency   = 1.0 / (1.0 + (Time.now.utc - trace[:last_reinforced]))
                 intensity = trace[:emotional_intensity]
-                case strategy
-                when :recency_weighted   then (recency * 0.6) + (intensity * 0.4)
-                when :intensity_weighted then (recency * 0.3) + (intensity * 0.7)
-                else (recency * 0.5) + (intensity * 0.5)
-                end
+                key = %i[recency_weighted intensity_weighted].include?(strategy) ? strategy : :balanced
+                weight = Legion::Extensions::Agentic::Imagination.settings[:dream][:contradiction_recency_weights][key]
+                (recency * weight) + (intensity * (1.0 - weight))
               end
               private_class_method :resolution_score
 

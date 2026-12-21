@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/imagination/mental_simulation/runners/mental_simulation'
+
 module Legion
   module Extensions
     module Agentic

@@ -47,21 +47,22 @@ module Legion
               end
 
               def phase_memory_audit(store: memory.store, data: phase_data, **)
-                threshold = Legion::Extensions::Agentic::Imagination.settings[:dream][:consolidation_candidate_threshold]
+                dream = Legion::Extensions::Agentic::Imagination.settings[:dream]
+                initial_strength = Legion::Extensions::Agentic::Memory.settings[:trace][:starting_strengths][:episodic]
                 decay_result   = memory.decay_cycle(store: store)
                 migrate_result = memory.migrate_tier(store: store)
 
                 candidates = store.all_traces.select do |t|
                   t[:trace_type] == :episodic &&
-                    t[:reinforcement_count] >= threshold &&
-                    t[:strength] < Legion::Extensions::Agentic::Memory::Trace::Helpers::Trace::STARTING_STRENGTHS[:episodic]
+                    t[:reinforcement_count] >= dream[:consolidation_candidate_threshold] &&
+                    t[:strength] < initial_strength
                 end
                 candidates.each do |t|
                   t[:consolidation_candidate] = true
                   store.write_trace(trace: t)
                 end
 
-                unresolved = store.all_traces.select { |trace| unresolved_trace?(trace: trace) }
+                unresolved = store.all_traces.select { |trace| unresolved_trace?(trace: trace, thresholds: dream[:unresolved]) }
                 data[:unresolved_traces] = unresolved
 
                 log.debug("[dream] memory_audit: decayed=#{decay_result[:decayed]} pruned=#{decay_result[:pruned]} " \
@@ -264,18 +265,18 @@ module Legion
                 @identity ||= Legion::Extensions::Agentic::Self::Identity::Client.new if defined?(Legion::Extensions::Agentic::Self::Identity::Client)
               end
 
-              def unresolved_trace?(trace:)
+              def unresolved_trace?(trace:, thresholds:)
                 return true if trace[:unresolved] == true
 
                 count = trace[:reinforcement_count]
                 if count.zero?
-                  return true if trace[:trace_type] == :episodic && trace[:emotional_intensity] >= 0.5
-                  return true if trace[:confidence].is_a?(Numeric) && trace[:confidence] < 0.4
-                  return true if trace[:emotional_intensity].is_a?(Numeric) && trace[:emotional_intensity] >= 0.6
+                  return true if trace[:trace_type] == :episodic && trace[:emotional_intensity] >= thresholds[:episodic_intensity]
+                  return true if trace[:confidence].is_a?(Numeric) && trace[:confidence] < thresholds[:low_confidence]
+                  return true if trace[:emotional_intensity].is_a?(Numeric) && trace[:emotional_intensity] >= thresholds[:high_intensity]
                 end
 
-                count <= 1 && %i[semantic procedural].include?(trace[:trace_type]) &&
-                  trace[:emotional_valence].is_a?(Numeric) && trace[:emotional_valence] < -0.3
+                count <= thresholds[:negative_max_reinforcements] && %i[semantic procedural].include?(trace[:trace_type]) &&
+                  trace[:emotional_valence].is_a?(Numeric) && trace[:emotional_valence] < thresholds[:negative_valence]
               end
 
               def contradiction_verdict(trace_ids:, store:, strategy:)
@@ -305,7 +306,8 @@ module Legion
                 walk_results = data[:walk_results] || []
                 count = 0
 
-                walk_results.select { |w| w[:novelty_score] && w[:novelty_score] > 0.8 }.each do |walk|
+                threshold = Legion::Extensions::Agentic::Imagination.settings[:dream][:promotion_novelty_threshold]
+                walk_results.select { |w| w[:novelty_score] && w[:novelty_score] > threshold }.each do |walk|
                   path_traces = walk[:path]&.filter_map { |id| store.trace(trace_id: id) }
                   next if path_traces.size < 2
 

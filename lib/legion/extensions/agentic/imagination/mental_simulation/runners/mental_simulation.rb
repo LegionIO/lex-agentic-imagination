@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require 'legion/logging'
+require 'legion/extensions/agentic/imagination/settings'
+require 'legion/extensions/agentic/imagination/mental_simulation/helpers/simulation_engine'
 
 module Legion
   module Extensions
@@ -14,12 +16,20 @@ module Legion
 
               def create_mental_simulation(label:, domain:, **)
                 sim = engine.create_simulation(label: label, domain: domain)
+                unless sim
+                  max = Legion::Extensions::Agentic::Imagination.settings[:mental_simulation][:max_simulations]
+                  return { success: false, error: :max_simulations_reached, max: max }
+                end
+
                 log.debug("[mental_simulation] created simulation id=#{sim.id[0..7]} label=#{label} domain=#{domain}")
                 { simulation_id: sim.id, label: sim.label, domain: sim.domain, state: sim.state }
               end
 
-              def add_simulation_step(simulation_id:, action:, predicted_outcome: :success,
-                                      confidence: 0.5, risk: 0.1, preconditions: [], postconditions: [], **)
+              def add_simulation_step(simulation_id:, action:,
+                                      predicted_outcome: Legion::Extensions::Agentic::Imagination.settings[:mental_simulation][:default_predicted_outcome],
+                                      confidence: Legion::Extensions::Agentic::Imagination.settings[:mental_simulation][:default_confidence],
+                                      risk: Legion::Extensions::Agentic::Imagination.settings[:mental_simulation][:default_risk],
+                                      preconditions: [], postconditions: [], **)
                 result = engine.add_simulation_step(
                   simulation_id:     simulation_id,
                   action:            action,
@@ -68,7 +78,7 @@ module Legion
                 { simulations: sims.map(&:to_h), count: sims.size }
               end
 
-              def riskiest_simulations_report(limit: 5, **)
+              def riskiest_simulations_report(limit: Legion::Extensions::Agentic::Imagination.settings[:mental_simulation][:report_limit], **)
                 sims = engine.riskiest_simulations(limit: limit)
                 log.debug("[mental_simulation] riskiest count=#{sims.size} limit=#{limit}")
                 { simulations: sims.map(&:to_h), count: sims.size }

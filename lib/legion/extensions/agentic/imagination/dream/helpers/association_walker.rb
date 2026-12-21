@@ -34,10 +34,11 @@ module Legion
 
               def select_start_trace(store:, **)
                 # Prefer episodic unresolved traces, fall back to any high-intensity unresolved
+                thresholds = Legion::Extensions::Agentic::Imagination.settings[:dream][:unresolved]
                 candidates = store.all_traces.select do |t|
                   t[:unresolved] == true ||
-                    (t[:trace_type] == :episodic && t[:reinforcement_count].zero? && t[:emotional_intensity] >= 0.5) ||
-                    (t[:confidence].is_a?(Numeric) && t[:confidence] < 0.4 && t[:reinforcement_count].zero?)
+                    (t[:trace_type] == :episodic && t[:reinforcement_count].zero? && t[:emotional_intensity] >= thresholds[:episodic_intensity]) ||
+                    (t[:confidence].is_a?(Numeric) && t[:confidence] < thresholds[:low_confidence] && t[:reinforcement_count].zero?)
                 end
                 candidates.max_by { |t| t[:emotional_intensity] }
               end
@@ -51,7 +52,8 @@ module Legion
                 type_diversity = path.filter_map { |id| store.trace(trace_id: id)&.dig(:trace_type) }.uniq.size
                 type_factor    = type_diversity / path.size.to_f
 
-                ((depth_factor * 0.4) + (type_factor * 0.6)).clamp(0.0, 1.0)
+                depth_weight = Legion::Extensions::Agentic::Imagination.settings[:dream][:association_depth_weight]
+                ((depth_factor * depth_weight) + (type_factor * (1.0 - depth_weight))).clamp(0.0, 1.0)
               end
 
               private_class_method :compute_novelty

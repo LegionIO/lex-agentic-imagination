@@ -96,8 +96,8 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::TimeTravel::Helpers::Me
       expect(journey.waypoints.size).to eq(1)
     end
 
-    it 'returns false when MAX_WAYPOINTS_PER_JOURNEY reached' do
-      Legion::Extensions::Agentic::Imagination::TimeTravel::Helpers::Constants::MAX_WAYPOINTS_PER_JOURNEY.times do |i|
+    it 'returns false when the waypoint limit is reached' do
+      Legion::Extensions::Agentic::Imagination.settings[:time_travel][:max_waypoints_per_journey].times do |i|
         journey.add_waypoint(description: "Scene #{i}", temporal_distance: i)
       end
       result = journey.add_waypoint(description: 'overflow', temporal_distance: 999)

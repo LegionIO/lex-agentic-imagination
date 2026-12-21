@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 require 'securerandom'
+require 'legion/extensions/agentic/imagination/settings'
+require 'legion/extensions/agentic/imagination/time_travel/helpers/temporal_waypoint'
 
 module Legion
   module Extensions
@@ -16,7 +18,7 @@ module Legion
                           :created_at, :narrative_coherence
 
               def initialize(journey_type:, domain:, destination_description:,
-                             temporal_target:, perspective: :field, **)
+                             temporal_target:, perspective: Legion::Extensions::Agentic::Imagination.settings[:time_travel][:default_perspective], **)
                 @id                      = SecureRandom.uuid
                 @journey_type            = validate_journey_type!(journey_type)
                 @domain                  = domain
@@ -30,10 +32,11 @@ module Legion
               end
 
               def add_waypoint(description:, temporal_distance:,
-                               vividness: Legion::Extensions::Agentic::Imagination::TimeTravel::Helpers::Constants::DEFAULT_VIVIDNESS,
-                               confidence: Legion::Extensions::Agentic::Imagination::TimeTravel::Helpers::Constants::DEFAULT_VIVIDNESS,
-                               emotional_charge: 0.0, constructed: false, **)
-                return false if @waypoints.size >= Legion::Extensions::Agentic::Imagination::TimeTravel::Helpers::Constants::MAX_WAYPOINTS_PER_JOURNEY
+                               vividness: Legion::Extensions::Agentic::Imagination.settings[:time_travel][:default_vividness],
+                               confidence: Legion::Extensions::Agentic::Imagination.settings[:time_travel][:default_confidence],
+                               emotional_charge: Legion::Extensions::Agentic::Imagination.settings[:time_travel][:default_emotional_charge],
+                               constructed: false, **)
+                return false if @waypoints.size >= Legion::Extensions::Agentic::Imagination.settings[:time_travel][:max_waypoints_per_journey]
 
                 wp = Legion::Extensions::Agentic::Imagination::TimeTravel::Helpers::TemporalWaypoint.new(
                   index:             @waypoints.size,
@@ -144,7 +147,9 @@ module Legion
 
               def validate_perspective!(perspective)
                 sym = perspective.to_sym
-                Legion::Extensions::Agentic::Imagination::TimeTravel::Helpers::Constants::TEMPORAL_PERSPECTIVES.include?(sym) ? sym : :field
+                return sym if Legion::Extensions::Agentic::Imagination::TimeTravel::Helpers::Constants::TEMPORAL_PERSPECTIVES.include?(sym)
+
+                Legion::Extensions::Agentic::Imagination.settings[:time_travel][:default_perspective].to_sym
               end
             end
           end

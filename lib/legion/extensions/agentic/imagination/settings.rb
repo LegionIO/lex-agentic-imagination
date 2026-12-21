@@ -10,17 +10,40 @@ module Legion
 
         def self.default_settings(**)
           {
-            dream: {
+            dream:             {
+              cycle_interval:                    300,
               agenda_max_items:                  5,
+              surfacing_weight:                  0.7,
               association_walk_hops:             12,
               association_novelty_threshold:     0.65,
+              association_depth_weight:          0.4,
+              promotion_novelty_threshold:       0.8,
               consolidation_candidate_threshold: 5,
+              unresolved:                        {
+                episodic_intensity: 0.5, low_confidence: 0.4, high_intensity: 0.6,
+                negative_valence: -0.3, negative_max_reinforcements: 1
+              },
               contradiction_resolution_strategy: :recency_weighted,
               contradiction_valence_threshold:   0.3,
               contradiction_resolution_margin:   0.1,
+              contradiction_strength_change:     0.1,
+              contradiction_recency_weights:     { recency_weighted: 0.6, intensity_weighted: 0.3, balanced: 0.5 },
               partition_ttl:                     604_800,
               journal_enabled:                   true,
               journal_directory:                 'logs/dreams'
+            },
+            mental_simulation: {
+              maintenance_interval: 300,
+              max_simulations: 100, max_steps_per_sim: 50, max_history: 500, report_limit: 5,
+              default_predicted_outcome: :success, default_confidence: 0.5, default_risk: 0.1,
+              min_confidence: 0.5, risk_threshold: 0.6, abort_confidence: 0.7
+            },
+            time_travel:       {
+              maintenance_interval: 60,
+              max_journeys: 50, max_waypoints_per_journey: 20, max_history: 200, report_limit: 5,
+              default_perspective: :field, default_vividness: 0.5, default_confidence: 0.5, default_emotional_charge: 0.0,
+              vividness_floor: 0.1, vividness_decay: 0.015, construction_error_rate: 0.1, temporal_discount: 0.02,
+              emotional_threshold: 0.5, distant_after_days: 365
             }
           }
         end
@@ -29,7 +52,7 @@ module Legion
   end
 end
 
-# Direct Dream clients run before the host builds the nested extensions.
+# Direct clients can run before the host builds the nested extensions.
 Legion::Settings.get.load_module_settings(
   extensions: { agentic: { imagination: Legion::Extensions::Agentic::Imagination.default_settings } }
 )

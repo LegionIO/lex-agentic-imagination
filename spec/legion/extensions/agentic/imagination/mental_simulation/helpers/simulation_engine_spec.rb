@@ -51,7 +51,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::MentalSimulation::Helpe
 
     it 'returns error when max steps reached' do
       sim = engine.create_simulation(label: label, domain: domain)
-      Legion::Extensions::Agentic::Imagination::MentalSimulation::Helpers::Constants::MAX_STEPS_PER_SIM.times do |i|
+      Legion::Extensions::Agentic::Imagination.settings[:mental_simulation][:max_steps_per_sim].times do |i|
         engine.add_simulation_step(simulation_id: sim.id, action: "step #{i}")
       end
       result = engine.add_simulation_step(simulation_id: sim.id, action: 'one too many')

@@ -14,9 +14,11 @@
 ### Changed
 - Read dream defaults from `extensions.agentic.imagination.dream` at execution time, including the agenda limit and journal directory. Direct clients use the same settings as the host.
 - Pass named arguments to the agenda, contradiction and journal helpers. Use Memory's public client and keyword trace APIs for both injected stores and scheduled cycles.
+- Read simulation and journey limits, scoring, vividness, decay and timer intervals from `extensions.agentic.imagination`. A full engine rejects new simulations when every slot is active. Explicit zero limits and `constructed: false` are respected.
+- Configure dream selection, association and contradiction weights and promotion thresholds. The audit compares strength against the active Memory profile's episodic starting strength.
 
 ### Dependencies
-- Require `legion-logging` 1.4.3 or later for structured exception reporting and `legion-settings` 1.4.5 or later for native extension defaults.
+- Require `legion-logging` 1.5.0 or later for structured exception reporting and `legion-settings` 1.4.5 or later for native extension defaults.
 - Dream cycles use the optional `lex-agentic-memory` 0.2.4 or later. Tests use the consolidated Self and Affect clients.
 
 ## [0.1.13]

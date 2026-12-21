@@ -40,8 +40,8 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::TimeTravel::Helpers::Ti
     end
 
     it 'trims old journeys when at capacity' do
-      constants = Legion::Extensions::Agentic::Imagination::TimeTravel::Helpers::Constants
-      constants::MAX_JOURNEYS.times do |i|
+      max = Legion::Extensions::Agentic::Imagination.settings[:time_travel][:max_journeys]
+      max.times do |i|
         traveler.create_journey(
           journey_type:    :retrospection,
           domain:          "domain_#{i}",
@@ -49,11 +49,11 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::TimeTravel::Helpers::Ti
           temporal_target: i
         )
       end
-      expect(traveler.journeys.size).to eq(constants::MAX_JOURNEYS)
+      expect(traveler.journeys.size).to eq(max)
       traveler.create_journey(
         journey_type: :retrospection, domain: 'new', destination: 'new', temporal_target: 0
       )
-      expect(traveler.journeys.size).to be <= constants::MAX_JOURNEYS
+      expect(traveler.journeys.size).to be <= max
     end
   end
 

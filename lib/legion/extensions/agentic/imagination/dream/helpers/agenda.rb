@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/imagination/settings'
+
 module Legion
   module Extensions
     module Agentic
@@ -27,7 +29,7 @@ module Legion
                   items << {
                     type:       :surfacing,
                     content:    { trace_ids: contradiction[:trace_ids], domain: contradiction[:domain] },
-                    weight:     0.7,
+                    weight:     Legion::Extensions::Agentic::Imagination.settings[:dream][:surfacing_weight],
                     created_at: now
                   }
                 end

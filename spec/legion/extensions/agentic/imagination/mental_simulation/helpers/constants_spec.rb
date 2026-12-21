@@ -75,33 +75,19 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::MentalSimulation::Helpe
     end
   end
 
-  describe 'numeric constants' do
-    it 'MAX_SIMULATIONS is 100' do
-      expect(described_class::MAX_SIMULATIONS).to eq(100)
+  describe 'simulation defaults' do
+    let(:simulation) { Legion::Extensions::Agentic::Imagination.settings[:mental_simulation] }
+
+    it 'keeps the simulation, step and history limits' do
+      expect(simulation).to include(max_simulations: 100, max_steps_per_sim: 50, max_history: 500, report_limit: 5)
     end
 
-    it 'MAX_STEPS_PER_SIM is 50' do
-      expect(described_class::MAX_STEPS_PER_SIM).to eq(50)
+    it 'defines the initial step values' do
+      expect(simulation).to include(default_confidence: 0.5, default_risk: 0.1, default_predicted_outcome: :success)
     end
 
-    it 'MAX_HISTORY is 500' do
-      expect(described_class::MAX_HISTORY).to eq(500)
-    end
-
-    it 'DEFAULT_CONFIDENCE is 0.5' do
-      expect(described_class::DEFAULT_CONFIDENCE).to eq(0.5)
-    end
-
-    it 'CONFIDENCE_BOOST is 0.1' do
-      expect(described_class::CONFIDENCE_BOOST).to eq(0.1)
-    end
-
-    it 'CONFIDENCE_PENALTY is 0.15' do
-      expect(described_class::CONFIDENCE_PENALTY).to eq(0.15)
-    end
-
-    it 'RISK_ACCUMULATION_RATE is 0.1' do
-      expect(described_class::RISK_ACCUMULATION_RATE).to eq(0.1)
+    it 'defines the completion and abort thresholds' do
+      expect(simulation).to include(min_confidence: 0.5, risk_threshold: 0.6, abort_confidence: 0.7)
     end
   end
 end

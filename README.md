@@ -32,7 +32,8 @@ Domain consolidation gem for imagination, creativity, and offline simulation. Bu
 
 ## Installation
 
-Use Ruby 3.4 or later. Add the second gem for dream cycles.
+Use Ruby 3.4 or later. Bundler installs `legion-settings` 1.4.5 or later and
+`legion-logging` 1.5.0 or later. Add the second gem for dream cycles.
 
 ```ruby
 gem 'lex-agentic-imagination'
@@ -43,7 +44,7 @@ gem 'lex-agentic-memory', '>= 0.2.4'
 
 The LegionIO host discovers the following local timers. A standalone client runs only when called.
 
-| Component | Interval | Operation |
+| Component | Default interval | Operation |
 |---|---|---|
 | Dream | 300 seconds | `execute_dream_cycle` processes nine phases when a Memory store is available. |
 | Mental simulation | 300 seconds | `prune_completed` removes at most one completed, failed or aborted simulation and reports the count. Pending simulations stay in the engine. |
@@ -83,6 +84,27 @@ Legion::Settings.with_overlay(extensions: { agentic: { imagination: { dream: { j
 end
 ```
 
+## Configuration
+
+Each component reads its section under `extensions.agentic.imagination`. Set only
+the keys you want to change. Timer intervals are positive numbers of seconds,
+read when the host starts an actor. Limits are nonnegative integers. Scores
+and rates use the range 0 to 1 unless specified otherwise.
+
+```json
+{
+  "extensions": {
+    "agentic": {
+      "imagination": {
+        "dream": { "cycle_interval": 600, "journal_enabled": false },
+        "mental_simulation": { "max_history": 0, "max_steps_per_sim": 20 },
+        "time_travel": { "maintenance_interval": 120, "vividness_decay": 0 }
+      }
+    }
+  }
+}
+```
+
 ### Dream settings
 
 Set these keys under `extensions.agentic.imagination.dream`. Overrides apply
@@ -90,16 +112,57 @@ to both the scheduled runner and standalone clients.
 
 | Key | Default | Effect |
 |---|---|---|
+| `cycle_interval` | `300` | Time between scheduled dreams. |
 | `agenda_max_items` | `5` | Maximum retained items. Zero skips agenda generation. |
+| `surfacing_weight` | `0.7` | Agenda weight for an unresolved contradiction. |
 | `association_walk_hops` | `12` | Maximum walk depth. Zero skips traversal. |
 | `association_novelty_threshold` | `0.65` | Minimum score for a new association. |
+| `association_depth_weight` | `0.4` | Share of novelty assigned to depth. Trace type diversity gets the remainder. |
+| `promotion_novelty_threshold` | `0.8` | Associations must exceed this score to reach Apollo. |
 | `consolidation_candidate_threshold` | `5` | Minimum reinforcement count for a weakened episodic trace. |
+| `unresolved.episodic_intensity`, `unresolved.low_confidence` | `0.5`, `0.4` | Select unreinforced traces for the audit and walk when episodic intensity reaches the first threshold or confidence falls below the second. |
+| `unresolved.high_intensity` | `0.6` | Also flag unreinforced traces of any type at this intensity. |
+| `unresolved.negative_valence`, `unresolved.negative_max_reinforcements` | `-0.3`, `1` | Flag semantic and procedural traces below this valence with at most this many reinforcements. |
 | `contradiction_resolution_strategy` | `recency_weighted` | Recency or intensity weighting for mechanical decisions. |
+| `contradiction_recency_weights` | `recency_weighted: 0.6`, `intensity_weighted: 0.3`, `balanced: 0.5` | Recency's share for each strategy. Intensity gets the remainder. |
+| `contradiction_strength_change` | `0.1` | Increase the winning trace's strength and decrease the other by this amount. |
 | `contradiction_valence_threshold` | `0.3` | Minimum absolute valence on both traces. |
 | `contradiction_resolution_margin` | `0.1` | Scores within this margin remain unresolved. |
 | `partition_ttl` | `604800` | Lifetime in seconds for temporary dream records. |
 | `journal_enabled` | `true` | Set to `false` to skip journal narration and disk writes. |
 | `journal_directory` | `logs/dreams` | Relative paths resolve against the working directory at write time. |
+
+The audit uses `extensions.agentic.memory.trace.starting_strengths.episodic`
+to decide whether an episodic trace has weakened.
+
+### Mental simulation settings
+
+Set these keys under `extensions.agentic.imagination.mental_simulation`.
+
+| Key | Default | Effect |
+|---|---|---|
+| `maintenance_interval` | `300` | Time between pruning runs. |
+| `max_simulations` | `100` | At capacity, reclaim the oldest terminal simulation. With no free slot the runner returns `max_simulations_reached`. Zero prevents creation. |
+| `max_steps_per_sim` | `50` | Maximum steps per simulation. |
+| `max_history`, `report_limit` | `500`, `5` | Archive size and default ranked report size. Zero disables the corresponding output. |
+| `default_predicted_outcome`, `default_confidence`, `default_risk` | `success`, `0.5`, `0.1` | Initial step values when omitted. |
+| `min_confidence`, `risk_threshold` | `0.5`, `0.6` | Completion requires at least this confidence and less than this risk. |
+| `abort_confidence` | `0.7` | A predicted failure above this confidence aborts the simulation. |
+
+### Time travel settings
+
+Set these keys under `extensions.agentic.imagination.time_travel`.
+
+| Key | Default | Effect |
+|---|---|---|
+| `maintenance_interval` | `60` | Time between vividness updates. |
+| `max_journeys`, `max_waypoints_per_journey` | `50`, `20` | Bound retained journeys and waypoints. A zero limit prevents new entries of that kind. |
+| `max_history`, `report_limit` | `200`, `5` | Archive and recent vividness window size, and default ranked report size. |
+| `default_perspective`, `default_emotional_charge` | `field`, `0.0` | Use `field` or `observer` and a charge from -1 to 1. |
+| `default_vividness`, `default_confidence` | `0.5`, `0.5` | Independent defaults for new waypoints. |
+| `vividness_floor`, `vividness_decay` | `0.1`, `0.015` | Minimum vividness and amount lost on each update. |
+| `temporal_discount`, `construction_error_rate` | `0.02`, `0.1` | Vividness lost per day of distance and the probability of a constructed detail for a manually added waypoint. Explicit `constructed` values take precedence. |
+| `emotional_threshold`, `distant_after_days` | `0.5`, `365` | Minimum absolute emotional charge for enhancement and the distance beyond which a waypoint is distant. |
 
 ## Development
 

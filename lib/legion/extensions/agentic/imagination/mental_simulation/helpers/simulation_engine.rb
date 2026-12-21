@@ -1,5 +1,8 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/imagination/settings'
+require 'legion/extensions/agentic/imagination/mental_simulation/helpers/simulation'
+
 module Legion
   module Extensions
     module Agentic
@@ -13,19 +16,24 @@ module Legion
               end
 
               def create_simulation(label:, domain:, **)
-                prune_simulations if @simulations.size >= Legion::Extensions::Agentic::Imagination::MentalSimulation::Helpers::Constants::MAX_SIMULATIONS
+                max = Legion::Extensions::Agentic::Imagination.settings[:mental_simulation][:max_simulations]
+                return unless max.positive?
+
+                prune_simulations if @simulations.size >= max
+                return if @simulations.size >= max
+
                 sim = Legion::Extensions::Agentic::Imagination::MentalSimulation::Helpers::Simulation.new(label: label, domain: domain)
                 @simulations[sim.id] = sim
                 sim
               end
 
-              def add_simulation_step(simulation_id:, action:, predicted_outcome: :success,
-                                      confidence: 0.5, risk: 0.1, preconditions: [], postconditions: [], **)
+              def add_simulation_step(simulation_id:, action:,
+                                      predicted_outcome: Legion::Extensions::Agentic::Imagination.settings[:mental_simulation][:default_predicted_outcome],
+                                      confidence: Legion::Extensions::Agentic::Imagination.settings[:mental_simulation][:default_confidence],
+                                      risk: Legion::Extensions::Agentic::Imagination.settings[:mental_simulation][:default_risk],
+                                      preconditions: [], postconditions: [], **)
                 sim = @simulations[simulation_id]
                 return { error: :simulation_not_found } unless sim
-
-                max = Legion::Extensions::Agentic::Imagination::MentalSimulation::Helpers::Constants::MAX_STEPS_PER_SIM
-                return { error: :max_steps_reached, max: max } if sim.step_count >= max
 
                 step = sim.add_step(
                   action:            action,
@@ -35,6 +43,8 @@ module Legion
                   preconditions:     preconditions,
                   postconditions:    postconditions
                 )
+                return { error: :max_steps_reached, max: Legion::Extensions::Agentic::Imagination.settings[:mental_simulation][:max_steps_per_sim] } unless step
+
                 { added: true, step_id: step.id, step_count: sim.step_count }
               end
 
@@ -97,13 +107,13 @@ module Legion
                 @simulations.values.select { |s| s.domain == sym }
               end
 
-              def riskiest_simulations(limit: 5, **)
+              def riskiest_simulations(limit: Legion::Extensions::Agentic::Imagination.settings[:mental_simulation][:report_limit], **)
                 @simulations.values
                             .sort_by { |s| -s.cumulative_risk }
                             .first(limit)
               end
 
-              def most_confident(limit: 5, **)
+              def most_confident(limit: Legion::Extensions::Agentic::Imagination.settings[:mental_simulation][:report_limit], **)
                 @simulations.values
                             .sort_by { |s| -s.overall_confidence }
                             .first(limit)
@@ -131,7 +141,7 @@ module Legion
 
               def archive_simulation(sim)
                 @history << { simulation_id: sim.id, state: sim.state, archived_at: Time.now.utc }
-                excess = @history.size - Legion::Extensions::Agentic::Imagination::MentalSimulation::Helpers::Constants::MAX_HISTORY
+                excess = @history.size - Legion::Extensions::Agentic::Imagination.settings[:mental_simulation][:max_history]
                 @history.shift(excess) if excess.positive?
               end
             end

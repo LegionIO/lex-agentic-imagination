@@ -25,15 +25,6 @@ module Legion
                 (0.2...0.4) => :low,
                 (..0.2)     => :negligible
               }.freeze
-
-              MAX_SIMULATIONS    = 100
-              MAX_STEPS_PER_SIM  = 50
-              MAX_HISTORY        = 500
-
-              DEFAULT_CONFIDENCE       = 0.5
-              CONFIDENCE_BOOST         = 0.1
-              CONFIDENCE_PENALTY       = 0.15
-              RISK_ACCUMULATION_RATE   = 0.1
             end
           end
         end

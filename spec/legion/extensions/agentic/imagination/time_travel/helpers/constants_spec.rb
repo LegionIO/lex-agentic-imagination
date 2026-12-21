@@ -1,40 +1,24 @@
 # frozen_string_literal: true
 
 RSpec.describe Legion::Extensions::Agentic::Imagination::TimeTravel::Helpers::Constants do
-  it 'defines MAX_JOURNEYS' do
-    expect(described_class::MAX_JOURNEYS).to eq(50)
-  end
+  describe 'time travel defaults' do
+    let(:travel) { Legion::Extensions::Agentic::Imagination.settings[:time_travel] }
 
-  it 'defines MAX_WAYPOINTS_PER_JOURNEY' do
-    expect(described_class::MAX_WAYPOINTS_PER_JOURNEY).to eq(20)
-  end
+    it 'keeps the original retention limits' do
+      expect(travel).to include(max_journeys: 50, max_waypoints_per_journey: 20, max_history: 200, report_limit: 5)
+    end
 
-  it 'defines MAX_HISTORY' do
-    expect(described_class::MAX_HISTORY).to eq(200)
-  end
+    it 'defines the initial waypoint attributes' do
+      expect(travel).to include(default_vividness: 0.5, default_confidence: 0.5, default_perspective: :field, default_emotional_charge: 0.0)
+    end
 
-  it 'defines DEFAULT_VIVIDNESS' do
-    expect(described_class::DEFAULT_VIVIDNESS).to eq(0.5)
-  end
+    it 'defines the decay and construction rates' do
+      expect(travel).to include(vividness_floor: 0.1, vividness_decay: 0.015, construction_error_rate: 0.1, temporal_discount: 0.02)
+    end
 
-  it 'defines VIVIDNESS_FLOOR' do
-    expect(described_class::VIVIDNESS_FLOOR).to eq(0.1)
-  end
-
-  it 'defines VIVIDNESS_DECAY' do
-    expect(described_class::VIVIDNESS_DECAY).to be_within(0.001).of(0.015)
-  end
-
-  it 'defines CONSTRUCTION_ERROR_RATE' do
-    expect(described_class::CONSTRUCTION_ERROR_RATE).to be_within(0.001).of(0.1)
-  end
-
-  it 'defines TEMPORAL_DISCOUNT' do
-    expect(described_class::TEMPORAL_DISCOUNT).to be_within(0.001).of(0.02)
-  end
-
-  it 'defines EMOTIONAL_ENHANCEMENT' do
-    expect(described_class::EMOTIONAL_ENHANCEMENT).to be_within(0.001).of(0.15)
+    it 'defines the emotional and distance thresholds' do
+      expect(travel).to include(emotional_threshold: 0.5, distant_after_days: 365)
+    end
   end
 
   it 'defines JOURNEY_TYPES as frozen array' do
