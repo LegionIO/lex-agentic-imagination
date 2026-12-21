@@ -7,7 +7,7 @@ module Legion
         module TimeTravel
           module Actor
             class Maintenance < Legion::Extensions::Actors::Every
-              def runner_class = Runners::MentalTimeTravelRunner
+              def runner_class = Legion::Extensions::Agentic::Imagination::TimeTravel::Runners::MentalTimeTravel
               def runner_function = 'update_mental_time_travel'
               def time = 60
               def use_runner? = false

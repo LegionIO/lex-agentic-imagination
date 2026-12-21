@@ -16,19 +16,19 @@ module Legion
               COOLDOWN_RATE      = 0.03
 
               PRESSURE_LABELS = [
-                [0.0..0.2,  :dormant],
-                [0.2..0.4,  :building],
-                [0.4..0.6,  :active],
-                [0.6..0.8,  :elevated],
-                [0.8..1.0,  :critical]
+                [0.0..0.2, :dormant],
+                [0.2..0.4, :building],
+                [0.4..0.6, :active],
+                [0.6..0.8, :elevated],
+                [0.8..1.0, :critical]
               ].freeze
 
               INTENSITY_LABELS = [
-                [0.0..0.2,  :minor],
-                [0.2..0.4,  :moderate],
-                [0.4..0.6,  :significant],
-                [0.6..0.8,  :major],
-                [0.8..1.0,  :cataclysmic]
+                [0.0..0.2, :minor],
+                [0.2..0.4, :moderate],
+                [0.4..0.6, :significant],
+                [0.6..0.8, :major],
+                [0.8..1.0, :cataclysmic]
               ].freeze
 
               def self.label_for(table, value)

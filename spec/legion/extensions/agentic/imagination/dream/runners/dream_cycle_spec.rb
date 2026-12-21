@@ -111,7 +111,9 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Runners::DreamCy
     end
 
     context 'when MindGrowth is available and returns gap items' do
-      let(:gap_items) { [{ type: :curious, content: { description: 'missing module' }, weight: 0.7 }] }
+      let(:gap_items) do
+        [{ type: :architectural_gap, content: { gap_name: :memory, model: :target_distribution, coverage: 0.03 }, weight: 0.7 }]
+      end
 
       before do
         stub_const('Legion::Extensions::MindGrowth::Runners::DreamIdeation', Class.new)
@@ -120,9 +122,36 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Runners::DreamCy
           .and_return({ success: true, items: gap_items, count: 1 })
       end
 
-      it 'injects gap items into the agenda' do
+      it 'preserves the type and evidence from Mind Growth through consolidation' do
         result = client.phase_agenda_formation
-        expect(result[:agenda_items]).to be >= 1
+        expect(result[:agenda_items]).to eq(1)
+        expect(client.dream_store.agenda.first).to include(gap_items.first)
+        expect(client.phase_consolidation_commit).to include(traces_written: 1)
+        trace = memory_store.all_traces.find { |item| item.dig(:content_payload, :dream_agenda) == :architectural_gap }
+        expect(trace.fetch(:content_payload)).to include(gap_items.first[:content])
+      end
+
+      it 'fills only spare agenda slots with the highest-weight gaps' do
+        limit = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Constants::AGENDA_MAX_ITEMS
+        original = Array.new(limit - 1) { |i| { type: :curious, content: { description: "question #{i}" }, weight: 0.3 } }
+        allow(Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnhancer).to receive(:available?).and_return(true)
+        allow(Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnhancer)
+          .to receive(:synthesize_agenda).and_return(original.freeze)
+        gap_items << gap_items.first.merge(weight: 1.0, content: { gap_name: :reasoning, model: :target_distribution, coverage: 0.0 })
+        gap_items << gap_items.first.merge(weight: 0.1)
+
+        expect(client.phase_agenda_formation).to eq(agenda_items: limit)
+        expect(client.dream_store.agenda.map { |item| item[:content] }).to eq(original.map { |item| item[:content] } + [gap_items[1][:content]])
+      end
+
+      it 'keeps a full agenda intact without running gap analysis' do
+        limit = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Constants::AGENDA_MAX_ITEMS
+        limit.times { |index| client.dream_store.add_agenda_item(type: :curious, content: { index: index }, weight: 0.5) }
+        before = client.dream_store.agenda.dup
+
+        expect(client.phase_agenda_formation).to eq(agenda_items: limit)
+        expect(client.dream_store.agenda).to eq(before)
+        expect(Legion::Extensions::MindGrowth::Runners::DreamIdeation).not_to have_received(:dream_agenda_items)
       end
 
       it 'calls dream_agenda_items on DreamIdeation' do

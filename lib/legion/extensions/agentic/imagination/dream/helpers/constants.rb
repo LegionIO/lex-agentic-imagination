@@ -13,7 +13,8 @@ module Legion
               ENTROPY_WINDOW                 = 7
               AGENDA_MAX_ITEMS               = 5
               DREAM_PARTITION_TTL            = 604_800
-              AGENDA_ITEM_TYPES              = %i[unresolved surfacing curious corrective].freeze
+              LLM_AGENDA_ITEM_TYPES          = %i[unresolved surfacing curious corrective].freeze
+              AGENDA_ITEM_TYPES              = (LLM_AGENDA_ITEM_TYPES + [:architectural_gap]).freeze
 
               DREAM_CYCLE_PHASES = %i[
                 memory_audit

@@ -12,7 +12,7 @@ module Legion
       module Imagination
         module TimeTravel
           class Client
-            include Runners::MentalTimeTravelRunner
+            include Legion::Extensions::Agentic::Imagination::TimeTravel::Runners::MentalTimeTravel
 
             attr_reader :traveler
 

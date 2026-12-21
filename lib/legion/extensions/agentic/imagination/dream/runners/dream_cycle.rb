@@ -222,8 +222,8 @@ module Legion
                 entropy       = @phase_data[:entropy] || {}
 
                 # Try LLM-synthesized agenda first
-                items = if Helpers::LlmEnhancer.available?
-                          Helpers::LlmEnhancer.synthesize_agenda(
+                items = if Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnhancer.available?
+                          Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnhancer.synthesize_agenda(
                             unresolved_traces: unresolved,
                             contradictions:    contradictions,
                             walk_results:      walk_results,
@@ -231,32 +231,24 @@ module Legion
                           )
                         end
 
+                synthesized = !items.nil?
                 # Mechanical fallback
-                items ||= Helpers::Agenda.build_from_phases(
+                items ||= Legion::Extensions::Agentic::Imagination::Dream::Helpers::Agenda.build_from_phases(
                   unresolved_traces: unresolved,
                   contradictions:    contradictions,
                   walk_results:      walk_results,
                   entropy:           entropy
                 )
 
-                # Mind Growth integration: inject architectural gap agenda items during dreams
-                if mind_growth_available?
-                  begin
-                    gap_result = Legion::Extensions::MindGrowth::Runners::DreamIdeation.dream_agenda_items
-                    if gap_result[:success] && gap_result[:items]&.any?
-                      items.concat(gap_result[:items])
-                      log.debug("[dream] mind_growth injected #{gap_result[:count]} architectural gap items")
-                    end
-                  rescue StandardError => e
-                    log.warn("[dream] mind_growth integration failed: #{e.message}")
-                  end
-                end
-
-                items.each do |item|
+                # Keep architecture work from evicting the dream's own observations.
+                capacity = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Constants::AGENDA_MAX_ITEMS
+                gaps = growth_agenda_items(limit: capacity - dream_store.agenda.size - items.size)
+                (items + gaps).each do |item|
                   dream_store.add_agenda_item(type: item[:type], content: item[:content], weight: item[:weight])
                 end
-                log.debug("[dream] agenda_formation: #{items.size} items (llm=#{Helpers::LlmEnhancer.available?})")
-                { agenda_items: items.size }
+                count = dream_store.agenda.size
+                log.debug("[dream] agenda_formation: #{count} items (llm=#{synthesized}) architectural_gaps=#{gaps.size}")
+                { agenda_items: count }
               end
 
               def phase_consolidation_commit(**)
@@ -346,10 +338,18 @@ module Legion
                 false
               end
 
-              def mind_growth_available?
-                defined?(Legion::Extensions::MindGrowth::Runners::DreamIdeation)
-              rescue StandardError => _e
-                false
+              def growth_agenda_items(limit:, **)
+                return [] unless limit.positive? && defined?(Legion::Extensions::MindGrowth::Runners::DreamIdeation)
+
+                result = Legion::Extensions::MindGrowth::Runners::DreamIdeation.dream_agenda_items
+                return [] unless result[:success]
+
+                result.fetch(:items).max_by(limit) { |item| item.fetch(:weight) }
+              rescue ArgumentError, NameError, TypeError, KeyError, FrozenError => e
+                raise e
+              rescue StandardError => e
+                handle_exception(e, level: :warn, operation: :dream_agenda_items)
+                []
               end
 
               def promote_novel_associations(knowledge_runner)

@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+## [0.1.14] - 2026-12-20
+
+### Fixed
+- Accept Mind Growth's `architectural_gap` items, fill open agenda slots by weight and preserve the dream's own items. Report the actual retained count and keep architecture findings distinct from model-generated items.
+- Route dream agenda formation, contradiction resolution and journal narration through the standard Legion LLM chat call. Report provider failures through the logging helper and retain the mechanical agenda fallback.
+- Let simulation maintenance prune the oldest terminal simulation and return a count without discarding pending work.
+- Align `Runners::MentalTimeTravel` with its filename so the host discovers its maintenance timer.
+
+### Dependencies
+- Require `legion-logging` 1.4.3 or later for structured exception reporting.
+
+## [0.1.13]
+
 ### Fixed
 - update dream cycle and client to use consolidated Agentic namespace paths instead of stale pre-consolidation references
 

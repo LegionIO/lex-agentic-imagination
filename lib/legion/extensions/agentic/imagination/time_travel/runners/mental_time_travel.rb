@@ -6,7 +6,7 @@ module Legion
       module Imagination
         module TimeTravel
           module Runners
-            module MentalTimeTravelRunner
+            module MentalTimeTravel
               include Legion::Extensions::Helpers::Lex if defined?(Legion::Extensions::Helpers::Lex)
 
               def create_journey(journey_type:, domain:, destination:, temporal_target:, perspective: :field, **)

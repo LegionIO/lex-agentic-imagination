@@ -5,14 +5,14 @@ Domain consolidation gem for imagination, creativity, and offline simulation. Bu
 ## Overview
 
 **Gem**: `lex-agentic-imagination`
-**Version**: 0.1.0
+**Version**: 0.1.14
 **Namespace**: `Legion::Extensions::Agentic::Imagination`
 
 ## Sub-Modules
 
 | Sub-Module | Source Gem | Purpose |
 |---|---|---|
-| `Imagination::Dream` | `lex-dream` | Autonomous eight-phase dream cycle: consolidation, association, contradiction resolution, agenda |
+| `Imagination::Dream` | `lex-dream` | Nine-phase dream cycle with memory consolidation, agenda formation, reflection and narration |
 | `Imagination::Creativity` | `lex-creativity` | Creative ideation and novel combination generation |
 | `Imagination::Imagery` | `lex-imagination` | Offline simulation and mental imagery of non-present scenarios |
 | `Imagination::MentalSimulation` | `lex-mental-simulation` | Detailed mental simulation engine |
@@ -32,8 +32,21 @@ Domain consolidation gem for imagination, creativity, and offline simulation. Bu
 
 ## Actors
 
-- `Imagination::Dream::Actors::DreamCycle` — runs every 300s, executes `execute_dream_cycle`
-- `Imagination::Prospection::Actors::Decay` — runs every 300s, executes `update_prospection`
+- `Imagination::Dream::Actor::DreamCycle` runs `execute_dream_cycle` every 300 seconds.
+- `Imagination::MentalSimulation::Actor::Maintenance` removes at most one completed, failed or aborted simulation every 300 seconds. It preserves pending simulations.
+- `Imagination::TimeTravel::Actor::Maintenance` calls `Runners::MentalTimeTravel.update_mental_time_travel` every 60 seconds.
+- `Imagination::Prospection::Actor::Decay` runs `update_prospection` every 300 seconds.
+
+### Dream agenda
+
+The scheduled cycle needs a memory store. When Legion LLM is available, it uses
+`Legion::LLM.chat` with tool calls disabled. If the model is unavailable or
+returns no usable agenda, the cycle derives items from memory and phase results.
+
+The dream's own items take priority in the five-item agenda. If Mind Growth is
+loaded, its highest-weight `architectural_gap` findings fill the remaining slots.
+Consolidation preserves their category, model and coverage as semantic traces.
+The journal is written under `logs/dreams` in the host's working directory.
 
 ## Installation
 
@@ -45,8 +58,8 @@ gem 'lex-agentic-imagination'
 
 ```bash
 bundle install
-bundle exec rspec        # 1885 examples, 0 failures
-bundle exec rubocop      # 0 offenses
+bundle exec rspec
+bundle exec rubocop
 ```
 
 ## License

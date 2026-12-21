@@ -1,5 +1,9 @@
 # frozen_string_literal: true
 
+require 'timeout'
+require 'legion/logging/helper'
+require 'legion/extensions/agentic/imagination/version'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,6 +11,8 @@ module Legion
         module Dream
           module Helpers
             module LlmEnhancer
+              extend Legion::Logging::Helper
+
               DREAM_SYSTEM_PROMPT = <<~PROMPT
                 You are the internal dream processor for an autonomous AI agent built on LegionIO.
                 During dream cycles you consolidate memory, resolve contradictions, and form agendas.
@@ -15,28 +21,23 @@ module Legion
 
               module_function
 
-              def available?
-                defined?(Legion::LLM) && Legion::LLM.respond_to?(:started?) && Legion::LLM.started?
-              rescue StandardError => _e
-                false
+              def available?(**)
+                !!(defined?(Legion::LLM) && Legion::LLM.respond_to?(:started?) && Legion::LLM.started?)
               end
 
               # Resolve a contradiction between two traces using LLM reasoning.
               # Returns { resolution:, winner_id:, loser_id:, reasoning: } or
               #         { resolution: :unresolvable, trace_ids:, reasoning: }
-              def resolve_contradiction(trace_a, trace_b, strategy:)
+              def resolve_contradiction(trace_a, trace_b, strategy:, **)
                 prompt = build_contradiction_prompt(trace_a, trace_b, strategy)
 
-                response = llm_ask(prompt)
-                parse_contradiction_response(response, trace_a, trace_b)
-              rescue StandardError => e
-                log.warn("[dream:llm] contradiction resolution failed: #{e.message}")
-                nil
+                text = llm_ask(prompt, operation: :resolve_contradiction)
+                parse_contradiction_response(text, trace_a, trace_b) if text
               end
 
               # Synthesize dream phase results into a coherent agenda narrative.
               # Returns an array of { type:, content:, weight:, reasoning: } items.
-              def synthesize_agenda(unresolved_traces:, contradictions:, walk_results:, entropy:)
+              def synthesize_agenda(unresolved_traces:, contradictions:, walk_results:, entropy:, **)
                 prompt = build_agenda_prompt(
                   unresolved_traces: unresolved_traces,
                   contradictions:    contradictions,
@@ -44,52 +45,41 @@ module Legion
                   entropy:           entropy
                 )
 
-                response = llm_ask(prompt)
-                parse_agenda_response(response)
-              rescue StandardError => e
-                log.warn("[dream:llm] agenda synthesis failed: #{e.message}")
-                nil
+                text = llm_ask(prompt, operation: :synthesize_agenda)
+                parse_agenda_response(text) if text
               end
 
               # Generate a narrative summary of the dream cycle for the journal.
               # Returns a markdown string.
-              def narrate_journal(results, phase_data)
+              def narrate_journal(results, phase_data, **)
                 prompt = build_journal_prompt(results, phase_data)
 
-                response = llm_ask(prompt)
-                response&.content
-              rescue StandardError => e
-                log.warn("[dream:llm] journal narration failed: #{e.message}")
-                nil
+                llm_ask(prompt, operation: :narrate_journal)
               end
 
               # --- Private helpers ---
 
-              def llm_ask(prompt)
-                if pipeline_available?
-                  response = Legion::LLM::Pipeline::GaiaCaller.chat(
-                    message: prompt,
-                    phase:   'dream',
-                    caller:  { extension: 'lex-agentic-imagination', mode: :dream }
-                  )
-                  content = response&.message&.dig(:content)
-                  ::Struct.new(:content).new(content) if content
-                else
-                  chat = llm_chat
-                  chat.with_instructions(DREAM_SYSTEM_PROMPT)
-                  chat.ask(prompt)
-                end
+              def llm_ask(prompt, operation:, **)
+                return unless available?
+
+                client = "lex-agentic-imagination/#{Legion::Extensions::Agentic::Imagination::VERSION}"
+                caller = {
+                  extension: 'lex-agentic-imagination', mode: :dream, operation: operation,
+                  class: name, client: client, user_agent: client,
+                  requested_by: { type: :service, identity: 'gaia:mind', credential: :internal }
+                }
+                # This module needs a single response with tool calls disabled.
+                response = Legion::LLM.chat( # rubocop:disable Legion/HelperMigration/DirectLlm
+                  message: prompt, system: DREAM_SYSTEM_PROMPT, caller: caller, debate: false,
+                  tools: [], tool_choice: { mode: :none }
+                )
+                text = response&.message&.dig(:content)
+                text.strip if text.is_a?(String) && !text.strip.empty?
+              rescue IOError, SystemCallError, Timeout::Error, Legion::LLM::LLMError => e
+                handle_exception(e, level: :warn, operation: operation)
+                nil
               end
               private_class_method :llm_ask
-
-              def pipeline_available?
-                !!(defined?(Legion::LLM::Pipeline::GaiaCaller) &&
-                   Legion::LLM.respond_to?(:pipeline_enabled?) &&
-                   Legion::LLM.pipeline_enabled?)
-              rescue StandardError => _e
-                false
-              end
-              private_class_method :pipeline_available?
 
               def build_contradiction_prompt(trace_a, trace_b, strategy)
                 <<~PROMPT
@@ -122,10 +112,7 @@ module Legion
               end
               private_class_method :build_contradiction_prompt
 
-              def parse_contradiction_response(response, trace_a, trace_b)
-                return nil unless response&.content
-
-                text = response.content
+              def parse_contradiction_response(text, trace_a, trace_b, **)
                 verdict_match = text.match(/VERDICT:\s*(WINNER_A|WINNER_B|UNRESOLVABLE)/i)
                 reasoning_match = text.match(/REASONING:\s*(.+)/im)
 
@@ -197,13 +184,11 @@ module Legion
               end
               private_class_method :build_agenda_prompt
 
-              def parse_agenda_response(response)
-                return nil unless response&.content
-
+              def parse_agenda_response(text, **)
                 items = []
-                response.content.scan(/ITEM:\s*(\w+)\s*\|\s*([\d.]+)\s*\|\s*(.+)/) do |type, weight, content|
+                text.scan(/ITEM:\s*(\w+)\s*\|\s*([\d.]+)\s*\|\s*(.+)/) do |type, weight, content|
                   type_sym = type.strip.downcase.to_sym
-                  type_sym = :unresolved unless Constants::AGENDA_ITEM_TYPES.include?(type_sym)
+                  type_sym = :unresolved unless Legion::Extensions::Agentic::Imagination::Dream::Helpers::Constants::LLM_AGENDA_ITEM_TYPES.include?(type_sym)
                   items << {
                     type:    type_sym,
                     weight:  weight.strip.to_f.clamp(0.0, 1.0),

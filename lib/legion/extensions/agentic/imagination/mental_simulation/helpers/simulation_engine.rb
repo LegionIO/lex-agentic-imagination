@@ -120,17 +120,19 @@ module Legion
                 }
               end
 
+              def prune_simulations(**)
+                completed = @simulations.values.select { |sim| %i[completed failed aborted].include?(sim.state) }
+                oldest = completed.min_by(&:created_at)
+                return 0 unless oldest
+
+                @simulations.delete(oldest.id) ? 1 : 0
+              end
+
               private
 
               def archive_simulation(sim)
                 @history << { simulation_id: sim.id, state: sim.state, archived_at: Time.now.utc }
                 @history.shift while @history.size > MAX_HISTORY
-              end
-
-              def prune_simulations
-                completed = @simulations.select { |_, s| %i[completed failed aborted].include?(s.state) }
-                oldest = completed.values.min_by(&:created_at)
-                @simulations.delete(oldest.id) if oldest
               end
             end
           end
