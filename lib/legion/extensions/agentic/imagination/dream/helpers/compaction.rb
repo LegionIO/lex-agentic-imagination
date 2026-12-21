@@ -1,0 +1,181 @@
+# frozen_string_literal: true
+
+require 'digest/sha2'
+require 'fileutils'
+require 'tempfile'
+require 'legion/logging/helper'
+require 'legion/extensions/agentic/imagination/settings'
+require 'legion/extensions/agentic/imagination/dream/helpers/dream_journal'
+require 'legion/extensions/agentic/imagination/dream/helpers/evidence'
+require 'legion/extensions/agentic/imagination/dream/helpers/llm_enhancer'
+
+module Legion
+  module Extensions
+    module Agentic
+      module Imagination
+        module Dream
+          module Helpers
+            # A summary file commits one batch. Its name records the final source
+            # in chronological order. Failed replies and partial files never advance it.
+            class Compaction
+              include Legion::Logging::Helper
+
+              def initialize(scope:, **)
+                raise ArgumentError, 'invalid dream scope' unless scope.is_a?(String) && scope.match?(/\A[a-f0-9]{64}\z/)
+
+                @scope = scope
+                @dream = Legion::Extensions::Agentic::Imagination.settings[:dream]
+                @limits = @dream[:compaction]
+                @directory = File.expand_path(@dream[:journal_directory])
+                validate!
+              end
+
+              def recent(**)
+                return [] unless enabled? && @limits[:context_limit].positive?
+
+                files(count: @limits[:context_limit]).flat_map do |name|
+                  path = File.join(@directory, name)
+                  File.open(path, File::RDONLY | File::NOFOLLOW) do |file|
+                    file.each_line.lazy.grep(/\A- (?:QUESTION|CHECK|CONFLICT) \|/).take(@limits[:context_limit]).map do |line|
+                      line.delete_prefix('- ').strip
+                    end.to_a
+                  end
+                end.first(@limits[:context_limit])
+              rescue IOError, SystemCallError => e
+                handle_exception(e, level: :warn, operation: :recent_dream_summaries)
+                []
+              end
+
+              def run(traces:, **)
+                progress = { batches: 0, inputs: 0, summaries: 0 }
+                return progress.merge(status: :disabled) unless enabled?
+
+                FileUtils.mkdir_p(@directory)
+                File.open(File.join(@directory, ".compact-#{@scope}.lock"), File::RDWR | File::CREAT | File::NOFOLLOW, 0o600) do |lock|
+                  return progress.merge(status: :busy) unless lock.flock(File::LOCK_EX | File::LOCK_NB)
+
+                  pending = sources(traces: traces)
+                  return progress.merge(status: :current) if pending.empty?
+
+                  @limits[:max_batches_per_cycle].times do
+                    break if pending.empty?
+
+                    batch = limited_batch(pending: pending)
+                    if batch.size < @limits[:min_batch_size]
+                      status = pending.size < @limits[:min_batch_size] ? :waiting : :prompt_too_small
+                      return progress.merge(status: status)
+                    end
+
+                    summaries = Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnhancer.compact(
+                      sources: batch.map(&:last), limits: @limits
+                    )
+                    return progress.merge(status: :deferred) unless summaries
+
+                    commit!(cursor: batch.last.first, count: batch.size, summaries: summaries)
+                    pending.shift(batch.size)
+                    progress[:batches] += 1
+                    progress[:inputs] += batch.size
+                    progress[:summaries] += summaries.size
+                  end
+                  progress.merge(status: :compacted)
+                end
+              rescue IOError, SystemCallError => e
+                handle_exception(e, level: :warn, operation: :compact_dream_history)
+                progress.merge(status: :deferred)
+              end
+
+              private
+
+              def enabled?
+                @dream[:journal_enabled] && @limits[:enabled]
+              end
+
+              def validate!
+                return if @limits[:enabled] == false
+
+                raise ArgumentError, 'dream.compaction.enabled must be boolean' unless @limits[:enabled] == true
+
+                %i[batch_size min_batch_size max_batches_per_cycle max_summaries_per_batch source_bytes prompt_bytes
+                   summary_bytes max_output_tokens].each do |field|
+                  value = @limits[field]
+                  next if value.nil? && %i[source_bytes prompt_bytes max_output_tokens].include?(field)
+
+                  raise ArgumentError, "invalid dream.compaction.#{field}" unless value.is_a?(Integer) && value.positive?
+                end
+                raise ArgumentError, 'invalid dream.compaction.min_batch_size' if @limits[:min_batch_size] > @limits[:batch_size]
+
+                maximum = @limits[:context_limit]
+                raise ArgumentError, 'invalid dream.compaction.context_limit' unless maximum.is_a?(Integer) && maximum >= 0
+              end
+
+              def files(count:)
+                return [] unless File.directory?(@directory)
+
+                pattern = /\Acompact-#{Regexp.escape(@scope)}-\d{8}_\d{6}_\d{6}-[a-f0-9]{64}\.md\z/
+                Dir.each_child(@directory).lazy.grep(pattern).select { |name| File.lstat(File.join(@directory, name)).file? }.max(count)
+              end
+
+              def sources(traces:)
+                last = files(count: 1).first
+                cursor = last&.delete_prefix("compact-#{@scope}-")&.delete_suffix('.md')
+                capacity = @limits[:batch_size] * @limits[:max_batches_per_cycle]
+                pending = traces.lazy.filter_map do |trace|
+                  source(trace: trace, cursor: cursor)
+                end.min_by(capacity, &:first)
+                journals = Legion::Extensions::Agentic::Imagination::Dream::Helpers::DreamJournal.pending(
+                  scope: @scope, cursor: cursor, limit: capacity
+                )
+                (pending + journals).min_by(capacity, &:first)
+              end
+
+              def source(trace:, cursor:)
+                payload = trace[:content_payload]
+                return unless payload.is_a?(Hash) && payload[:dream_agenda] && payload[:description].is_a?(String)
+                return if Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.private_fields?(payload: payload)
+                return unless Array(trace[:domain_tags]).include?("dream:#{payload[:dream_agenda]}")
+                return if Array(trace[:domain_tags]).any? { |tag| tag.to_s.match?(/\A(?:owner|partner):/i) }
+                return unless trace[:created_at].is_a?(Time) || trace[:created_at].is_a?(DateTime)
+                return if trace[:trace_id].to_s.empty?
+
+                time = trace[:created_at].to_time.getutc.strftime('%Y%m%d_%H%M%S_%6N')
+                key = "#{time}-#{Digest::SHA256.hexdigest(trace[:trace_id].to_s)}"
+                return if cursor && key <= cursor
+
+                text = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.clip(
+                  text: payload[:description], limit: @limits[:source_bytes]
+                )
+                [key, text] unless text.empty?
+              end
+
+              def limited_batch(pending:)
+                candidates = pending.first(@limits[:batch_size])
+                return candidates if @limits[:prompt_bytes].nil?
+
+                batch = []
+                candidates.each do |row|
+                  prompt = Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnhancer.compaction_prompt(
+                    sources: batch.map(&:last) + [row.last], limits: @limits
+                  )
+                  break if prompt.bytesize > @limits[:prompt_bytes]
+
+                  batch << row
+                end
+                batch
+              end
+
+              def commit!(cursor:, count:, summaries:)
+                path = File.join(@directory, "compact-#{@scope}-#{cursor}.md")
+                Tempfile.create('summary', @directory) do |file|
+                  file.puts '# Dream compaction', '', "Derived from #{count} previous dream notes.", ''
+                  summaries.each { |line| file.puts "- #{line}" }
+                  file.close
+                  File.rename(file.path, path)
+                end
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+end

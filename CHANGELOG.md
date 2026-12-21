@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+## [0.1.16] - 2026-12-21
+
+### Changed
+- Send complete selected evidence and scoped reflections through normal Legion LLM chat. Use up to 64 memories, 16 work cues and 12 prior narrations per dream by default.
+- Compare both observations using the same public fields as the agenda. Read scoped journals even after the operator lowers the selection count.
+- Defer a dream when the requested agenda gets no reply. Keep evidence eligible for the next cycle without writing duplicate agenda traces.
+- Read compaction sources independently of the journal excerpt limit. Keep eight sources per batch and two batches per cycle. Allow 4096 bytes per summary line and use the standard output token allowance by default. Explicit byte and token settings still apply.
+
+## [0.1.15] - 2026-12-21
+
+### Changed
+- Recognize weighted agenda lines returned without the optional item prefix or first separator. Reject unrelated lines and retain the Mind Growth category boundary.
+- Rank dream evidence by relevance, recency and recent use. Carry recent scoped narrations, work cues and proposed checks into the prompts. Exclude generated agendas from fresh evidence and preserve open issues.
+- Compact prior dream notes incrementally with configurable batch, cycle, summary, token and byte limits. Resume from the last completed journal batch without adding new agenda traces.
+
 ## [0.1.14] - 2026-12-20
 
 ### Fixed

@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Client do
+RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Client, :isolated_dream_journal do
   let(:memory_client)   { Legion::Extensions::Agentic::Memory::Trace::Client.new }
   let(:identity_client) { Legion::Extensions::Agentic::Self::Identity::Client.new }
   let(:emotion_client)  { Legion::Extensions::Agentic::Affect::Emotion::Client.new }

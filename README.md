@@ -5,7 +5,7 @@ Domain consolidation gem for imagination, creativity, and offline simulation. Bu
 ## Overview
 
 **Gem**: `lex-agentic-imagination`
-**Version**: 0.1.14
+**Version**: 0.1.16
 **Namespace**: `Legion::Extensions::Agentic::Imagination`
 
 ## Sub-Modules
@@ -46,7 +46,7 @@ The LegionIO host discovers the following local timers. A standalone client runs
 
 | Component | Default interval | Operation |
 |---|---|---|
-| Dream | 300 seconds | `execute_dream_cycle` processes nine phases when a Memory store is available. |
+| Dream | 300 seconds | `execute_dream_cycle` runs nine phases for fresh evidence and compacts prior notes when only earlier dreams remain. |
 | Mental simulation | 300 seconds | `prune_completed` removes at most one completed, failed or aborted simulation and reports the count. Pending simulations stay in the engine. |
 | Time travel | 60 seconds | `update_mental_time_travel` decays waypoint vividness. |
 | Prospection | 300 seconds | `update_prospection` applies decay to scenarios. |
@@ -56,16 +56,16 @@ Callers using the time travel runner directly should use
 
 ### Dream agenda
 
-When the optional Legion LLM service has started, the dream uses one
-`Legion::LLM.chat` request per agenda, contradiction or journal narrative, with
-tool calls disabled. If the model is unavailable or returns no usable agenda,
+Dream requests use the standard Legion LLM chat service with tool calls
+disabled. The runner defers an unserved agenda before writing any agenda
+traces. If the service is offline or a completed reply has no usable suggestions,
 the cycle derives items from memory and phase results.
 
 The dream's own items take priority in the agenda. If Mind Growth is
 loaded, its highest-weight `architectural_gap` findings fill the remaining slots.
 Consolidation preserves their category, model and coverage as semantic traces.
 Self, Language and Apollo provide optional identity, reflection, narration and
-knowledge promotion. A missing Memory store skips the cycle.
+knowledge promotion. The background cycle skips missing or personal Memory stores.
 
 ### Run one cycle
 
@@ -80,7 +80,7 @@ memory = Legion::Extensions::Agentic::Memory::Trace::Client.new(store: store)
 client = Legion::Extensions::Agentic::Imagination::Dream::Client.new(memory: memory)
 Legion::Settings.with_overlay(extensions: { agentic: { imagination: { dream: { journal_enabled: false } } } }) do
   result = client.execute_dream_cycle
-  result[:phases][:consolidation_commit][:traces_written]
+  result.dig(:phases, :consolidation_commit, :traces_written)
 end
 ```
 
@@ -134,6 +134,84 @@ to both the scheduled runner and standalone clients.
 
 The audit uses `extensions.agentic.memory.trace.starting_strengths.episodic`
 to decide whether an episodic trace has weakened.
+
+### Dream evidence and compaction
+
+The scheduled actor ranks distinct work memories by relevance, recency and
+recent use. It prefers material absent from the selection window when the
+novelty weight is positive. Eligible direct observations and imprints supply
+work cues such as objectives, constraints and outcomes. The model receives the
+same sample in agenda formation and narration. The narration also receives this
+cycle's proposed checks. An agenda item never clears an unresolved source.
+
+Prior narrations belong to the same client and Memory partition. Unscoped
+legacy Markdown is left untouched. Earlier suggestions in the current public
+Memory partition can still be compacted. Owner-tagged rows and personal stores
+are excluded. GAIA's personal narrator continues to handle private partner
+evidence separately by agent, partner and project.
+
+When the remaining material is earlier dream output, the actor groups notes
+into bounded chronological batches. Each batch can produce several questions,
+checks or conflicts. A successfully written `compact-*.md` journal file marks
+the last source processed. Retain these files to retain progress across restarts.
+Late imports older than the saved position are outside the forward scan.
+Compaction leaves the source notes intact, creates no agenda traces, and never
+feeds its own summaries into another compaction. A failed batch remains pending.
+A final group below the minimum waits for another source.
+
+Agenda and journal requests include the full selected text by default.
+Conflict checks use the same public fields and require both observations.
+Compaction reads the reflection directly, independently of the journal
+excerpt setting. All dream requests use `Legion::LLM.chat`. Legion LLM
+checks the actual request against its published inventory and chooses the
+route. The extension makes no assumptions about a model's context window.
+
+Configure these selection and compaction defaults under `extensions.agentic.imagination.dream` through
+Legion Settings. The actor reads limits on each cycle. A timer interval change
+takes effect at actor startup.
+
+```json
+{
+  "context": {
+    "trace_limit": 64,
+    "history_limit": 12,
+    "selection_window": 24,
+    "recent_limit": 16,
+    "trace_bytes": null,
+    "history_bytes": null,
+    "prompt_bytes": null,
+    "half_life_seconds": 86400,
+    "weights": { "relevance": 0.45, "recency": 0.25, "novelty": 0.30 }
+  },
+  "compaction": {
+    "enabled": true,
+    "min_batch_size": 2,
+    "batch_size": 8,
+    "max_batches_per_cycle": 2,
+    "max_summaries_per_batch": 3,
+    "source_bytes": null,
+    "prompt_bytes": null,
+    "summary_bytes": 4096,
+    "max_output_tokens": null,
+    "context_limit": 3
+  }
+}
+```
+
+A `null` byte limit leaves that field uncapped by Imagination. A positive
+integer sets a UTF-8 byte limit. `context.prompt_bytes` limits the encoded
+JSON for the agenda, journal and conflict checks. `compaction.prompt_bytes` limits the
+whole compaction user message. `summary_bytes` applies to each output line.
+Leave `max_output_tokens` at `null` to use the standard LLM output allowance
+or supply a positive token count for compaction.
+
+`context.history_limit` controls earlier narrations. Zero disables journal
+history. `compaction.context_limit` limits earlier summary lines in an ordinary
+dream. Zero omits them. To turn off compaction altogether, set
+`compaction.enabled` to false. A disabled journal also disables compaction.
+With default limits, 378 eligible short notes require 48 successful requests
+across 24 compaction cycles. If the router cannot admit a batch, its
+checkpoint stays put. Lower `batch_size` for deployments with smaller windows.
 
 ### Mental simulation settings
 

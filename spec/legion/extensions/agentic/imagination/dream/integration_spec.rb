@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-RSpec.describe 'Dream cycle integration' do
+RSpec.describe 'Dream cycle integration', :isolated_dream_journal do
   let(:memory_store) { Legion::Extensions::Agentic::Memory::Trace::Helpers::Store.new }
   let(:memory_client) { Legion::Extensions::Agentic::Memory::Trace::Client.new(store: memory_store) }
   let(:identity_client) { Legion::Extensions::Agentic::Self::Identity::Client.new }
@@ -64,9 +64,9 @@ RSpec.describe 'Dream cycle integration' do
     expect(result[:phases][:agenda_formation]).to have_key(:agenda_items)
     expect(result[:phases][:consolidation_commit][:dream_store_cleared]).to be true
 
-    # 7. Verify unresolved flags cleared after cycle
+    # 7. Proposed checks leave the original evidence unresolved.
     unresolved = memory_store.all_traces.select { |t| t[:unresolved] == true }
-    expect(unresolved).to be_empty
+    expect(unresolved.map { |trace| trace[:trace_id] }).to match_array(all_ids.first(3))
 
     # 8. Verify dream-tagged semantic traces exist in memory (organic recall mechanism)
     dream_traces = memory_store.all_traces.select { |t| t[:domain_tags].any? { |d| d.start_with?('dream:') } }

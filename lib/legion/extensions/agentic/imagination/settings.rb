@@ -30,7 +30,17 @@ module Legion
               contradiction_recency_weights:     { recency_weighted: 0.6, intensity_weighted: 0.3, balanced: 0.5 },
               partition_ttl:                     604_800,
               journal_enabled:                   true,
-              journal_directory:                 'logs/dreams'
+              journal_directory:                 'logs/dreams',
+              compaction:                        {
+                enabled: true, batch_size: 8, min_batch_size: 2, max_batches_per_cycle: 2,
+                max_summaries_per_batch: 3, source_bytes: nil, prompt_bytes: nil,
+                summary_bytes: 4096, max_output_tokens: nil, context_limit: 3
+              },
+              context:                           {
+                trace_limit: 64, history_limit: 12, selection_window: 24, recent_limit: 16,
+                trace_bytes: nil, history_bytes: nil, prompt_bytes: nil,
+                half_life_seconds: 86_400, weights: { relevance: 0.45, recency: 0.25, novelty: 0.30 }
+              }
             },
             mental_simulation: {
               maintenance_interval: 300,

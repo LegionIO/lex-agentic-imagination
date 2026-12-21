@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnhancer do
+RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnhancer, :isolated_dream_journal do
   let(:client) { Legion::Extensions::Agentic::Imagination::Dream::Client.new }
   let(:llm) { Module.new }
   let(:response) { Struct.new(:message) }
@@ -23,6 +23,22 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnha
     )
   end
 
+  it 'keeps weighted suggestions without a prefix or first delimiter and discards unrelated lines' do
+    text = <<~AGENDA
+      unresolved 0.9 | Check the original evidence.
+      surfacing 0.85 | Compare the release dates.
+      - curious | 0.5 | ¿Qué ha cambiado?
+      invented 0.8 | Not an agenda category.
+      architectural_gap 0.8 | Reserved for the growth extension.
+      corrective 0.3 |
+      Quoted ITEM: curious | 0.1 | Something in a paragraph.
+    AGENDA
+    allow(llm).to receive(:chat).and_return(response.new({ content: text }))
+    items = described_class.synthesize_agenda(unresolved_traces: [], contradictions: [], walk_results: [], entropy: {})
+    expect(items.map { |item| item.values_at(:type, :weight) }).to eq([[:unresolved, 0.9], [:surfacing, 0.85], [:curious, 0.5]])
+    expect(items.last.dig(:content, :description)).to eq('¿Qué ha cambiado?')
+  end
+
   it 'keeps architecture findings reserved for Mind Growth' do
     allow(llm).to receive(:chat).and_return(response.new({ content: 'ITEM: architectural_gap | 0.9 | Model suggestion' }))
     items = described_class.synthesize_agenda(unresolved_traces: [], contradictions: [], walk_results: [], entropy: {})
@@ -34,18 +50,41 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnha
       response.new({ content: "VERDICT: WINNER_B\nREASONING: Stronger evidence" }),
       response.new({ content: 'Updated the agenda.' })
     )
-    first = { trace_id: 'older', domain_tags: [:work] }
-    second = { trace_id: 'newer', domain_tags: [:work] }
+    first = { trace_id: 'older', domain_tags: [:work], content_payload: 'The old reader passed.' }
+    second = { trace_id: 'newer', domain_tags: [:work], content_payload: 'The old reader failed.' }
     expect(described_class.resolve_contradiction(trace_a: first, trace_b: second, strategy: :recency_weighted, task_id: 1))
       .to include(winner_id: 'newer', loser_id: 'older')
     expect(described_class.narrate_journal(results: {}, phase_data: {}, task_id: 1)).to eq('Updated the agenda.')
   end
 
-  it 'reports the original provider error and allows mechanical agenda formation' do
+  it 'compares both full projected observations without exposing metadata or private traces' do
+    common = 'The reader test against the release candidate. ' * 320
+    first = { trace_id: 'older', domain_tags: [:work], content_payload: { outcome: "#{common}passed", internal: 'hidden' } }
+    second = { trace_id: 'newer', domain_tags: [:work], content_payload: { outcome: "#{common}failed" } }
+    expect(llm).to receive(:chat).once do |message:, caller:, system:, tools:, tool_choice:, debate:|
+      expect(caller[:operation]).to eq(:resolve_contradiction)
+      expect(system).to eq(described_class::DREAM_SYSTEM_PROMPT)
+      expect(tools).to be_empty
+      expect(tool_choice).to eq(mode: :none)
+      expect(debate).to be(false)
+      expect(message).to include("#{common}passed", "#{common}failed")
+      expect(message).not_to include('hidden')
+      response.new({ content: "VERDICT: UNRESOLVABLE\nREASONING: Repeat both checks." })
+    end
+    resolve = -> { described_class.resolve_contradiction(trace_a: first, trace_b: second, strategy: :recency_weighted) }
+    expect(resolve.call).to include(resolution: :unresolvable)
+    Legion::Settings.with_overlay(extensions: { agentic: { imagination: { dream: { context: { prompt_bytes: 100 } } } } }) do
+      expect(resolve.call).to be_nil
+    end
+    second[:domain_tags] << 'owner:two'
+    expect(resolve.call).to be_nil
+  end
+
+  it 'reports the original provider error and defers an unserved agenda' do
     error = Legion::LLM::LLMError.new('provider unavailable')
     allow(llm).to receive(:chat).and_raise(error)
     expect(described_class).to receive(:handle_exception).with(error, level: :warn, operation: :synthesize_agenda).and_call_original
-    expect(client.phase_agenda_formation).to have_key(:agenda_items)
+    expect(client.phase_agenda_formation).to eq(status: :deferred, agenda_items: 0)
   end
 
   it 'does not swallow code errors' do
@@ -83,8 +122,8 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnha
 
   it 'allows mechanical resolution when the model returns an invalid verdict' do
     allow(llm).to receive(:chat).and_return(response.new({ content: 'VERDICT: WINNER_AB' }))
-    result = described_class.resolve_contradiction(trace_a: { trace_id: 'a', domain_tags: [:work] },
-                                                   trace_b: { trace_id: 'b', domain_tags: [:work] }, strategy: :recency_weighted)
+    result = described_class.resolve_contradiction(trace_a: { trace_id: 'a', domain_tags: [:work], content_payload: 'A' },
+                                                   trace_b: { trace_id: 'b', domain_tags: [:work], content_payload: 'B' }, strategy: :recency_weighted)
     expect(result).to be_nil
   end
 

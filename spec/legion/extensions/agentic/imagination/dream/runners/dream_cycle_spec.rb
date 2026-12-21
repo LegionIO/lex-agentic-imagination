@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Runners::DreamCycle do
+RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Runners::DreamCycle, :isolated_dream_journal do
   let(:memory_store)    { Legion::Extensions::Agentic::Memory::Trace::Helpers::Store.new }
   let(:memory_client)   { Legion::Extensions::Agentic::Memory::Trace::Client.new(store: memory_store) }
   let(:identity_client) { Legion::Extensions::Agentic::Self::Identity::Client.new }
@@ -32,6 +32,15 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Runners::DreamCy
     it 'skips a cycle when the optional Memory client is missing' do
       hide_const('Legion::Extensions::Agentic::Memory::Trace::Client')
       expect(described_class.execute_dream_cycle).to include(status: :skipped, reason: :memory_not_available)
+    end
+
+    it 'skips personal stores before loading their traces or sending context to the background journal' do
+      store = Legion::Extensions::Agentic::Memory::Trace::Helpers::Store.new(partition_id: 'fixture', identity: 'owner-a')
+      memory = Legion::Extensions::Agentic::Memory::Trace::Client.new(store: store)
+      personal = Legion::Extensions::Agentic::Imagination::Dream::Client.new(memory: memory)
+      expect(store).not_to receive(:all_traces)
+      expect(Legion::Extensions::Agentic::Imagination::Dream::Helpers::DreamJournal).not_to receive(:write_entry)
+      expect(personal.execute_dream_cycle).to include(status: :skipped, reason: :personal_store)
     end
 
     it 'reports runtime phase failures and preserves their phase names' do

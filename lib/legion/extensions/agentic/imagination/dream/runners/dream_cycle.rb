@@ -4,7 +4,9 @@ require 'legion/logging'
 require 'legion/extensions/agentic/imagination/settings'
 require 'legion/extensions/agentic/imagination/dream/helpers/agenda'
 require 'legion/extensions/agentic/imagination/dream/helpers/association_walker'
+require 'legion/extensions/agentic/imagination/dream/helpers/compaction'
 require 'legion/extensions/agentic/imagination/dream/helpers/contradiction_detector'
+require 'legion/extensions/agentic/imagination/dream/helpers/evidence'
 require 'legion/extensions/agentic/imagination/dream/helpers/dream_journal'
 require 'legion/extensions/agentic/imagination/dream/helpers/dream_store'
 require 'legion/extensions/agentic/imagination/dream/helpers/llm_enhancer'
@@ -26,6 +28,10 @@ module Legion
                   return { success: false, status: :skipped, reason: :memory_not_available }
                 end
 
+                if store.is_a?(Legion::Extensions::Agentic::Memory::Trace::Helpers::Store) && store.identity
+                  return { success: false, status: :skipped, reason: :personal_store }
+                end
+
                 # A cache store may have been populated by another runner.
                 store.reload if store.is_a?(Legion::Extensions::Agentic::Memory::Trace::Helpers::CacheStore)
                 data = phase_data.clear
@@ -35,6 +41,14 @@ module Legion
                 Legion::Extensions::Agentic::Imagination::Dream::Helpers::Constants::DREAM_CYCLE_PHASES.each do |phase|
                   log.debug("[dream] starting phase: #{phase}")
                   results[phase] = public_send(:"phase_#{phase}", store: store, data: data, dreams: dreams)
+                  if phase == :memory_audit && data[:compact]
+                    store.flush
+                    return compact_history(store: store, results: results, scope: data[:journal_scope])
+                  end
+                  if phase == :agenda_formation && results[phase][:status] == :deferred
+                    store.flush
+                    return { success: false, status: :deferred, phases: results }
+                  end
                 rescue IOError, SystemCallError, Timeout::Error => e
                   handle_exception(e, level: :error, operation: phase)
                   results[phase] = { error: e.message }
@@ -52,7 +66,8 @@ module Legion
                 decay_result   = memory.decay_cycle(store: store)
                 migrate_result = memory.migrate_tier(store: store)
 
-                candidates = store.all_traces.select do |t|
+                traces = store.all_traces
+                candidates = traces.select do |t|
                   t[:trace_type] == :episodic &&
                     t[:reinforcement_count] >= dream[:consolidation_candidate_threshold] &&
                     t[:strength] < initial_strength
@@ -62,8 +77,8 @@ module Legion
                   store.write_trace(trace: t)
                 end
 
-                unresolved = store.all_traces.select { |trace| unresolved_trace?(trace: trace, thresholds: dream[:unresolved]) }
-                data[:unresolved_traces] = unresolved
+                unresolved = traces.select { |trace| unresolved_trace?(trace: trace, thresholds: dream[:unresolved]) }
+                select_context!(store: store, data: data, traces: traces, unresolved: unresolved)
 
                 log.debug("[dream] memory_audit: decayed=#{decay_result[:decayed]} pruned=#{decay_result[:pruned]} " \
                           "migrated=#{migrate_result[:migrated]} candidates=#{candidates.size} unresolved=#{unresolved.size}")
@@ -166,12 +181,15 @@ module Legion
                 items = if Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnhancer.available?
                           Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnhancer.synthesize_agenda(
                             unresolved_traces: unresolved,
+                            context:           data.slice(:evidence, :compactions, :partner_context, :previous_narrations),
                             contradictions:    contradictions,
                             walk_results:      walk_results,
                             entropy:           entropy,
                             limit:             remaining
                           )
                         end
+
+                return { status: :deferred, agenda_items: dreams.agenda.size } if items == :deferred
 
                 synthesized = !items.nil?
                 # Mechanical fallback
@@ -209,14 +227,7 @@ module Legion
                   written += 1
                 end
 
-                unresolved = written.positive? ? Array(data[:unresolved_traces]) : []
-                unresolved.each do |t|
-                  trace = store.trace(trace_id: t[:trace_id])
-                  next unless trace
-
-                  store.write_trace(trace: trace.merge(unresolved: false))
-                end
-
+                # A proposed check cannot resolve its source observation.
                 dreams.clear
                 log.info("[dream] consolidation_commit: #{written} traces written to memory")
                 { traces_written: written, dream_store_cleared: true }
@@ -263,6 +274,32 @@ module Legion
 
               def identity
                 @identity ||= Legion::Extensions::Agentic::Self::Identity::Client.new if defined?(Legion::Extensions::Agentic::Self::Identity::Client)
+              end
+
+              def select_context!(store:, data:, traces:, unresolved:, **)
+                scope = Legion::Extensions::Agentic::Imagination::Dream::Helpers::DreamJournal.scope(partition: store.partition_id)
+                history = Legion::Extensions::Agentic::Imagination::Dream::Helpers::DreamJournal.recent(scope: scope)
+                selection = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.select(
+                  traces: traces, unresolved: unresolved, history: history
+                )
+                data.merge!(selection)
+                data[:journal_scope] = scope
+                data[:compactions] = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Compaction.new(scope: scope).recent
+                data[:compact] = selection[:new_evidence_count].zero? && (history.any? || traces.any? do |row|
+                  payload = row[:content_payload]
+                  payload.is_a?(Hash) && payload[:dream_agenda]
+                end)
+                log.info("[dream] context selected=#{selection[:evidence].size} new=#{selection[:new_evidence_count]} " \
+                         "prior_narrations=#{selection[:previous_narrations].size} partner_signals=#{selection[:partner_context].size}")
+              end
+
+              def compact_history(store:, results:, scope:, **)
+                compactor = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Compaction.new(scope: scope)
+                detail = compactor.run(traces: store.all_traces)
+                results[:compaction] = detail
+                log.info("[dream] compaction status=#{detail[:status]} batches=#{detail[:batches]} " \
+                         "inputs=#{detail[:inputs]} summaries=#{detail[:summaries]}")
+                { success: !%i[deferred prompt_too_small].include?(detail[:status]), status: detail[:status], phases: results }
               end
 
               def unresolved_trace?(trace:, thresholds:)

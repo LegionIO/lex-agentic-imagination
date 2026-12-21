@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'bundler/setup'
+require 'tmpdir'
 require 'legion/logging'
 require 'legion/settings'
 require 'legion/cache/helper'
@@ -66,6 +67,11 @@ require 'legion/extensions/tick/client'
 require 'legion/extensions/agentic/imagination'
 
 RSpec.configure do |config|
+  config.around(:example, :isolated_dream_journal) do |example|
+    Dir.mktmpdir('dream') do |dir|
+      Legion::Settings.with_overlay(extensions: { agentic: { imagination: { dream: { journal_directory: dir } } } }) { example.run }
+    end
+  end
   config.example_status_persistence_file_path = '.rspec_status'
   config.disable_monkey_patching!
   config.expect_with(:rspec) { |c| c.syntax = :expect }
