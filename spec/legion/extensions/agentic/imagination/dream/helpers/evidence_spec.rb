@@ -106,6 +106,36 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidenc
     end
   end
 
+  it 'normalizes a repeated public excerpt once per selection and still ranks each occurrence' do
+    repeated = "Résumé\t試験 " * 250
+    rows = Array.new(300) { |i| trace(id: i, content: repeated, age: i) }
+    rows << trace(id: 'older', content: 'Different observation', age: 1000)
+    rows << trace(id: 'hidden', content: repeated, domain_tags: ['owner:other'])
+    allow(described_class).to receive(:normalize).and_call_original
+    with_policy(trace_limit: 2) do
+      2.times do
+        selection = choose(rows: rows.reverse)
+        expect(selection[:evidence].map { |row| row[:trace_id] }).to eq(%w[0 older])
+      end
+    end
+    expect(described_class).to have_received(:normalize).with(text: repeated.strip).twice
+  end
+
+  it 'preserves the signatures of whitespace, control characters and multilingual text in previous journals' do
+    samples = [(0..127).map(&:chr).join.force_encoding('UTF-8'), "  MIXED \t \r\n \f\v Trace  ", "Straße\u00a0Ａ\t日本語 e\u0301"]
+    samples.each do |text|
+      expected = text.unicode_normalize(:nfkc).downcase(:fold).gsub(/[[:space:]]+/, ' ').strip
+      signature = Digest::SHA256.hexdigest(expected)
+      selection = choose(rows: [trace(id: 1, content: text)], previous: [{ signatures: [signature] }])
+      expect(selection).to include(signatures: [signature], new_evidence_count: 0)
+    end
+  end
+
+  it 'does not reuse a valid text signature for identical bytes in an incompatible encoding' do
+    rows = [trace(id: 1, content: 'plain'), trace(id: 2, content: 'plain'.b, age: 1)]
+    expect { choose(rows: rows) }.to raise_error(Encoding::CompatibilityError)
+  end
+
   it 'uses bounded multilingual excerpts and honors zero capacity' do
     row = trace(id: 1, content: '日本語の文字列')
     with_policy(trace_bytes: 7) do

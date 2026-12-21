@@ -148,6 +148,9 @@ The Memory actors own decay and tier migration. A dream reads the current
 store and marks new consolidation candidates. It ranks candidates by the best
 possible score before processing their full text. This lets it stop once the
 remaining records cannot outrank the current selection.
+A scan reuses signatures and relevance for identical visible excerpts. It
+checks privacy and ranks each trace separately. At most `context.trace_limit`
+excerpts are held for reuse until the scan ends.
 
 With a verified host identity, agent and infra modes can read each other's
 recent narrations for the same owner, machine and Memory partition. This

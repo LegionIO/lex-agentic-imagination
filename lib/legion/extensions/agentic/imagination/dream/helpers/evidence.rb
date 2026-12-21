@@ -109,12 +109,13 @@ module Legion
 
                   ordered = ranked_candidates(traces: traces, open_ids: open_ids, cues: cues, config: config, now: now)
                   chosen = {}
+                  excerpts = {}
                   floor = nil
                   ordered.reverse_each do |bound, trace|
                     break if floor && (bound <=> floor) <= 0
                     break if Legion::Settings[:client][:shutting_down]
 
-                    row = score_candidate(trace: trace, age: -bound[2], cues: cues, seen: seen, config: config)
+                    row = score_candidate(trace: trace, age: -bound[2], cues: cues, seen: seen, config: config, excerpts: excerpts)
                     next unless row
                     next if floor && (row[:rank] <=> floor) <= 0
 
@@ -134,16 +135,22 @@ module Legion
                   end.sort_by!(&:first)
                 end
 
-                def score_candidate(trace:, age:, cues:, seen:, config:)
+                def score_candidate(trace:, age:, cues:, seen:, config:, excerpts:)
                   text = excerpt(trace: trace, limit: config[:trace_bytes])
                   return unless text
 
-                  normalized = normalize(text: text)
-                  signature = Digest::SHA256.hexdigest(normalized)
-                  overlap = (terms(text: normalized) & cues).size.fdiv(cues.size) unless cues.empty?
-                  key = rank(trace: trace, age: age, overlap: overlap, seen: seen.fetch(signature, 0.0), config: config)
+                  # Cues are constant for this selection. Only reuse text-derived
+                  # values after visibility checks, never the rank or trace ID.
+                  key = [text.encoding, text]
+                  signature, overlap = excerpts.fetch(key) do
+                    normalized = normalize(text: text)
+                    match = (terms(text: normalized) & cues).size.fdiv(cues.size) unless cues.empty?
+                    excerpts.shift if excerpts.size >= config[:trace_limit]
+                    excerpts[key] = [Digest::SHA256.hexdigest(normalized), match]
+                  end
+                  score = rank(trace: trace, age: age, overlap: overlap, seen: seen.fetch(signature, 0.0), config: config)
                   sample = trace.slice(:trace_id, :trace_type, :strength, :emotional_valence, :emotional_intensity, :confidence)
-                  { rank: key, trace: sample.merge(content_payload: text), signature: signature }
+                  { rank: score, trace: sample.merge(content_payload: text), signature: signature }
                 end
 
                 def retain!(chosen:, row:, limit:)
@@ -193,6 +200,8 @@ module Legion
                 end
 
                 def normalize(text:)
+                  return text.downcase(:ascii).tr_s(" \t\n\v\f\r", ' ').strip if text.encoding == Encoding::UTF_8 && text.ascii_only?
+
                   text.unicode_normalize(:nfkc).downcase(:fold).gsub(/[[:space:]]+/, ' ').strip
                 end
 
