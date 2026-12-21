@@ -31,6 +31,8 @@ module Legion
               module_function
 
               def available?(**)
+                return false if Legion::Settings[:client][:shutting_down]
+
                 # The optional LLM helper can define the namespace before the facade loads.
                 !!(defined?(Legion::LLM.started?) && Legion::LLM.started?)
               end

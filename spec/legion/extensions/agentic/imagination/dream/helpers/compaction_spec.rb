@@ -136,6 +136,23 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Compact
     expect(run_cycle(rows: notes(count: 4))).to include(inputs: 4)
   end
 
+  it 'commits only the completed batch if shutdown starts during compaction' do
+    rows = notes(count: 16)
+    before_stop = Legion::Settings[:client].dup
+    begin
+      allow(llm).to receive(:chat) do
+        Legion::Settings[:client][:shutting_down] = true
+        response.new({ content: reply })
+      end
+      expect(run_cycle(rows: rows)).to include(status: :deferred, inputs: 8, batches: 1)
+      expect(llm).to have_received(:chat).once
+    ensure
+      Legion::Settings[:client].replace(before_stop)
+    end
+    allow(llm).to receive(:chat).and_return(response.new({ content: reply }))
+    expect(run_cycle(rows: rows)).to include(status: :compacted, inputs: 8, batches: 1)
+  end
+
   it 'leaves notes available if the model is offline, then resumes' do
     allow(llm).to receive(:started?).and_return(false)
     expect(run_cycle(rows: notes(count: 10))).to include(status: :deferred, inputs: 0)

@@ -59,10 +59,10 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Runners::DreamCy
       3.times { |i| memory_store.write_trace(trace: trace_helper.new_trace(type: :episodic, content_payload: { i: i })) }
     end
 
-    it 'runs decay and migration' do
-      result = client.phase_memory_audit
-      expect(result).to have_key(:decayed)
-      expect(result).to have_key(:migrated)
+    it 'leaves decay and migration to the scheduled Memory actors' do
+      expect(memory_client).not_to receive(:decay_cycle)
+      expect(memory_client).not_to receive(:migrate_tier)
+      expect(client.phase_memory_audit).to include(maintenance: :background, decayed: 0, pruned: 0, migrated: 0)
     end
 
     it 'identifies consolidation candidates' do
@@ -72,6 +72,8 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Runners::DreamCy
       memory_store.write_trace(trace: t)
       client.phase_memory_audit
       expect(memory_store.trace(trace_id: t[:trace_id])[:consolidation_candidate]).to be true
+      expect(memory_store).not_to receive(:write_trace)
+      expect(client.phase_memory_audit).to include(consolidation_candidates: 1)
     end
   end
 

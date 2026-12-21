@@ -5,6 +5,8 @@
 ## [0.1.16] - 2026-12-21
 
 ### Changed
+- Leave decay and tier migration to Memory's actors. Rank by the best possible score before processing full text, and skip new inference when the host is shutting down.
+- Reuse scoped narrations after a verified agent/infra mode change on the same host and Memory partition. Keep compaction checkpoints separate.
 - Send complete selected evidence and scoped reflections through normal Legion LLM chat. Use up to 64 memories, 16 work cues and 12 prior narrations per dream by default.
 - Compare both observations using the same public fields as the agenda. Read scoped journals even after the operator lowers the selection count.
 - Defer a dream when the requested agenda gets no reply. Keep evidence eligible for the next cycle without writing duplicate agenda traces.

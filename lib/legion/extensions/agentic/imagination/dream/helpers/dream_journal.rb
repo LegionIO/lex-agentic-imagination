@@ -27,7 +27,7 @@ module Legion
                 Digest::SHA256.hexdigest(json_dump([Legion::Settings[:client][:name], partition]))
               end
 
-              def recent(scope:, **)
+              def recent(scope:, partition: nil, **)
                 dream = Legion::Extensions::Agentic::Imagination.settings[:dream]
                 limits = dream[:context]
                 return [] unless dream[:journal_enabled] && limits[:history_limit].positive?
@@ -37,7 +37,8 @@ module Legion
                 directory = File.expand_path(dream[:journal_directory])
                 return [] unless File.directory?(directory)
 
-                pattern = /\Adream-\d{4}-\d\d-\d\d_\d{6}_\d{9}-#{Regexp.escape(scope)}\.md\z/
+                scopes = history_scopes(scope: scope, partition: partition)
+                pattern = /\Adream-\d{4}-\d\d-\d\d_\d{6}_\d{9}-#{Regexp.union(scopes)}\.md\z/
                 names = Dir.each_child(directory).lazy.grep(pattern).max([limits[:history_limit], limits[:selection_window]].max)
                 names.reverse.filter_map do |name|
                   read_entry(path: File.join(directory, name), narrative_bytes: limits[:history_bytes])
@@ -46,6 +47,25 @@ module Legion
                 handle_exception(e, level: :warn, operation: :read_dream_history)
                 []
               end
+
+              # Only a bound host identity can establish that the two runtime
+              # modes refer to the same owner, machine and Memory partition.
+              def history_scopes(scope:, partition:, **)
+                return [scope] unless partition && defined?(Legion::Identity::Process) && defined?(Legion::Mode)
+
+                identity = Legion::Identity::Process
+                return [scope] unless identity.resolved? && %i[agent infra].include?(identity.mode)
+
+                name = Legion::Settings[:client][:name]
+                return [scope] unless name == identity.queue_prefix && scope == self.scope(partition: partition)
+
+                mode, suffix = name.split('.', 2)
+                return [scope] unless mode == identity.mode.to_s && suffix
+
+                alternate = mode == 'agent' ? "infra.#{suffix}" : "agent.#{suffix}"
+                [scope, Digest::SHA256.hexdigest(json_dump([alternate, partition]))]
+              end
+              private_class_method :history_scopes
 
               def pending(scope:, cursor:, limit:, **)
                 dream = Legion::Extensions::Agentic::Imagination.settings[:dream]

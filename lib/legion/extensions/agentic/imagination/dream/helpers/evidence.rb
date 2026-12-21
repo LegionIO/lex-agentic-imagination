@@ -25,7 +25,7 @@ module Legion
                   config = Legion::Extensions::Agentic::Imagination.settings[:dream][:context]
                   validate!(config: config)
                   interests = recent_context(traces: traces, config: config)
-                  cues = terms(text: interests.join(' '))
+                  cues = terms(text: normalize(text: interests.join(' ')))
                   seen = {}
                   window = history.last(config[:selection_window])
                   window.each_with_index do |entry, index|
@@ -60,6 +60,7 @@ module Legion
 
                 def clip(text:, limit:, **)
                   return '' unless text.is_a?(String) && text.valid_encoding?
+
                   return text.strip if limit.nil?
 
                   text.byteslice(0, limit).scrub('').strip
@@ -99,23 +100,62 @@ module Legion
                   end
                 end
 
+                # Order by the best possible rank before reading any text. An
+                # unseen exact match is an upper bound because all weights are
+                # nonnegative. Continue past duplicates and private records.
                 def select_records(traces:, open_ids:, cues:, seen:, config:, now:)
-                  candidates = {}
-                  traces.each do |trace|
-                    open = open_ids.include?(trace[:trace_id])
-                    next unless open || (WORK_TYPES.include?(trace[:trace_type]) && LOCAL_ORIGINS.include?(trace[:origin]))
+                  limit = config[:trace_limit]
+                  return [] if limit.zero?
 
-                    projection = excerpt(trace: trace, limit: config[:trace_bytes])
-                    next unless projection
+                  ordered = ranked_candidates(traces: traces, open_ids: open_ids, cues: cues, config: config, now: now)
+                  chosen = {}
+                  floor = nil
+                  ordered.reverse_each do |bound, trace|
+                    break if floor && (bound <=> floor) <= 0
+                    break if Legion::Settings[:client][:shutting_down]
 
-                    normalized = normalize(text: projection)
-                    signature = Digest::SHA256.hexdigest(normalized)
-                    row = rank(trace: trace, excerpt: projection, text: normalized, cues: cues, age: now.to_f - timestamp(trace: trace),
-                               seen: seen.fetch(signature, 0.0), config: config, signature: signature)
-                    other = candidates[signature]
-                    candidates[signature] = row if !other || (row[:rank] <=> other[:rank]).positive?
+                    row = score_candidate(trace: trace, age: -bound[2], cues: cues, seen: seen, config: config)
+                    next unless row
+                    next if floor && (row[:rank] <=> floor) <= 0
+
+                    floor = retain!(chosen: chosen, row: row, limit: limit)
                   end
-                  candidates.values.max_by(config[:trace_limit]) { |row| row[:rank] }
+                  chosen.values.sort_by { |row| row[:rank] }.reverse
+                end
+
+                def ranked_candidates(traces:, open_ids:, cues:, config:, now:)
+                  maximum_overlap = 1.0 unless cues.empty?
+                  at = now.to_f
+                  traces.filter_map do |trace|
+                    next unless open_ids.include?(trace[:trace_id]) || (WORK_TYPES.include?(trace[:trace_type]) && LOCAL_ORIGINS.include?(trace[:origin]))
+
+                    bound = rank(trace: trace, age: at - timestamp(trace: trace), overlap: maximum_overlap, seen: 0.0, config: config)
+                    [bound, trace]
+                  end.sort_by!(&:first)
+                end
+
+                def score_candidate(trace:, age:, cues:, seen:, config:)
+                  text = excerpt(trace: trace, limit: config[:trace_bytes])
+                  return unless text
+
+                  normalized = normalize(text: text)
+                  signature = Digest::SHA256.hexdigest(normalized)
+                  overlap = (terms(text: normalized) & cues).size.fdiv(cues.size) unless cues.empty?
+                  key = rank(trace: trace, age: age, overlap: overlap, seen: seen.fetch(signature, 0.0), config: config)
+                  sample = trace.slice(:trace_id, :trace_type, :strength, :emotional_valence, :emotional_intensity, :confidence)
+                  { rank: key, trace: sample.merge(content_payload: text), signature: signature }
+                end
+
+                def retain!(chosen:, row:, limit:)
+                  other = chosen[row[:signature]]
+                  chosen[row[:signature]] = row if !other || (row[:rank] <=> other[:rank]).positive?
+                  return if chosen.size < limit
+
+                  if chosen.size > limit
+                    weakest = chosen.min_by { |_key, item| item[:rank] }
+                    chosen.delete(weakest.first)
+                  end
+                  chosen.values.map { |item| item[:rank] }.min
                 end
 
                 def recent_context(traces:, config:)
@@ -125,7 +165,7 @@ module Legion
                   traces.each do |trace|
                     payload = trace[:content_payload]
                     next unless payload.is_a?(Hash) && LOCAL_ORIGINS.include?(trace[:origin])
-                    next unless PARTNER_FIELDS.any? { |key| payload.key?(key) || payload.key?(key.to_s) }
+                    next unless PARTNER_FIELDS.any? { |key| payload.key?(key) || payload.key?(key.name) }
 
                     text = excerpt(trace: trace, limit: config[:trace_bytes], fields: PARTNER_FIELDS)
                     next unless text
@@ -157,23 +197,19 @@ module Legion
                 end
 
                 def terms(text:)
-                  normalize(text: text).scan(/[\p{L}\p{M}\p{N}]+/).uniq
+                  text.scan(/[\p{L}\p{M}\p{N}]+/).uniq
                 end
 
-                def rank(trace:, excerpt:, text:, cues:, age:, seen:, config:, signature:)
+                def rank(trace:, age:, overlap:, seen:, config:)
                   signal = [trace[:strength].to_f, trace[:emotional_intensity].to_f].max.clamp(0.0, 1.0)
                   relevance = trace[:unresolved] == true ? 1.0 : signal
-                  unless cues.empty?
-                    overlap = (terms(text: text) & cues).size.fdiv(cues.size)
-                    relevance = (relevance + overlap) / 2
-                  end
+                  relevance = (relevance + overlap) / 2 if overlap
                   recency = 0.5**([age, 0.0].max / config[:half_life_seconds])
                   weights = config[:weights]
                   score = (relevance * weights[:relevance]) + (recency * weights[:recency]) + ((1 - seen) * weights[:novelty])
                   # Rank by evidence, with stable ties independent of insertion order.
                   fresh = weights[:novelty].positive? && seen.zero? ? 1 : 0
-                  sample = trace.slice(:trace_id, :trace_type, :strength, :emotional_valence, :emotional_intensity, :confidence)
-                  { rank: [fresh, score, -age, trace[:trace_id].to_s], trace: sample.merge(content_payload: excerpt), signature: signature }
+                  [fresh, score, -age, trace[:trace_id].to_s]
                 end
               end
             end

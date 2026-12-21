@@ -144,8 +144,21 @@ work cues such as objectives, constraints and outcomes. The model receives the
 same sample in agenda formation and narration. The narration also receives this
 cycle's proposed checks. An agenda item never clears an unresolved source.
 
-Prior narrations belong to the same client and Memory partition. Unscoped
-legacy Markdown is left untouched. Earlier suggestions in the current public
+The Memory actors own decay and tier migration. A dream reads the current
+store and marks new consolidation candidates. It ranks candidates by the best
+possible score before processing their full text. This lets it stop once the
+remaining records cannot outrank the current selection.
+
+With a verified host identity, agent and infra modes can read each other's
+recent narrations for the same owner, machine and Memory partition. This
+preserves the original files and chronological order. Compaction checkpoints
+remain separate. Standalone, worker, lite and unresolved clients retain their
+exact scope.
+
+On shutdown an active request can finish. The cycle defers before another
+phase or journal request. A completed compaction batch keeps its checkpoint.
+
+Unscoped legacy Markdown is left untouched. Earlier suggestions in the current public
 Memory partition can still be compacted. Owner-tagged rows and personal stores
 are excluded. GAIA's personal narrator continues to handle private partner
 evidence separately by agent, partner and project.

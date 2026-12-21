@@ -22,6 +22,8 @@ module Legion
               extend self
 
               def execute_dream_cycle(**)
+                return shutdown_result(phases: {}) if Legion::Settings[:client][:shutting_down]
+
                 store = memory&.store
                 unless store
                   log.warn('[dream] skipping cycle: lex-agentic-memory store unavailable')
@@ -34,13 +36,17 @@ module Legion
 
                 # A cache store may have been populated by another runner.
                 store.reload if store.is_a?(Legion::Extensions::Agentic::Memory::Trace::Helpers::CacheStore)
-                data = phase_data.clear
-                dreams = dream_store
+                run_phases(store: store, data: phase_data.clear, dreams: dream_store)
+              end
+
+              def run_phases(store:, data:, dreams:, **)
                 results = {}
                 log.info('[dream] cycle starting')
                 Legion::Extensions::Agentic::Imagination::Dream::Helpers::Constants::DREAM_CYCLE_PHASES.each do |phase|
                   log.debug("[dream] starting phase: #{phase}")
                   results[phase] = public_send(:"phase_#{phase}", store: store, data: data, dreams: dreams)
+                  break if Legion::Settings[:client][:shutting_down]
+
                   if phase == :memory_audit && data[:compact]
                     store.flush
                     return compact_history(store: store, results: results, scope: data[:journal_scope])
@@ -54,18 +60,20 @@ module Legion
                   results[phase] = { error: e.message }
                 end
                 store.flush
+                return shutdown_result(phases: results) if Legion::Settings[:client][:shutting_down]
+
                 Legion::Extensions::Agentic::Imagination::Dream::Helpers::DreamJournal.write_entry(results: results, phase_data: data)
 
                 log.info("[dream] cycle complete: #{results.keys.join(', ')}")
                 { success: results.values.none? { |result| result.key?(:error) }, status: :completed, phases: results }
               end
 
+              private :run_phases
+
               def phase_memory_audit(store: memory.store, data: phase_data, **)
                 dream = Legion::Extensions::Agentic::Imagination.settings[:dream]
                 initial_strength = Legion::Extensions::Agentic::Memory.settings[:trace][:starting_strengths][:episodic]
-                decay_result   = memory.decay_cycle(store: store)
-                migrate_result = memory.migrate_tier(store: store)
-
+                # Memory's Decay and TierMigration actors own maintenance.
                 traces = store.all_traces
                 candidates = traces.select do |t|
                   t[:trace_type] == :episodic &&
@@ -73,19 +81,20 @@ module Legion
                     t[:strength] < initial_strength
                 end
                 candidates.each do |t|
-                  t[:consolidation_candidate] = true
-                  store.write_trace(trace: t)
+                  next if t[:consolidation_candidate]
+
+                  store.write_trace(trace: t.merge(consolidation_candidate: true))
                 end
 
                 unresolved = traces.select { |trace| unresolved_trace?(trace: trace, thresholds: dream[:unresolved]) }
                 select_context!(store: store, data: data, traces: traces, unresolved: unresolved)
 
-                log.debug("[dream] memory_audit: decayed=#{decay_result[:decayed]} pruned=#{decay_result[:pruned]} " \
-                          "migrated=#{migrate_result[:migrated]} candidates=#{candidates.size} unresolved=#{unresolved.size}")
+                log.debug("[dream] memory_audit: maintenance=background candidates=#{candidates.size} unresolved=#{unresolved.size}")
                 {
-                  decayed:                  decay_result[:decayed],
-                  pruned:                   decay_result[:pruned],
-                  migrated:                 migrate_result[:migrated],
+                  maintenance:              :background,
+                  decayed:                  0,
+                  pruned:                   0,
+                  migrated:                 0,
                   consolidation_candidates: candidates.size,
                   unresolved_count:         unresolved.size
                 }
@@ -189,7 +198,7 @@ module Legion
                           )
                         end
 
-                return { status: :deferred, agenda_items: dreams.agenda.size } if items == :deferred
+                return { status: :deferred, agenda_items: dreams.agenda.size } if items == :deferred || Legion::Settings[:client][:shutting_down]
 
                 synthesized = !items.nil?
                 # Mechanical fallback
@@ -276,9 +285,14 @@ module Legion
                 @identity ||= Legion::Extensions::Agentic::Self::Identity::Client.new if defined?(Legion::Extensions::Agentic::Self::Identity::Client)
               end
 
+              def shutdown_result(phases:, **)
+                log.info("[dream] deferred for shutdown after #{phases.size} phases")
+                { success: false, status: :deferred, reason: :shutting_down, phases: phases }
+              end
+
               def select_context!(store:, data:, traces:, unresolved:, **)
                 scope = Legion::Extensions::Agentic::Imagination::Dream::Helpers::DreamJournal.scope(partition: store.partition_id)
-                history = Legion::Extensions::Agentic::Imagination::Dream::Helpers::DreamJournal.recent(scope: scope)
+                history = Legion::Extensions::Agentic::Imagination::Dream::Helpers::DreamJournal.recent(scope: scope, partition: store.partition_id)
                 selection = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.select(
                   traces: traces, unresolved: unresolved, history: history
                 )

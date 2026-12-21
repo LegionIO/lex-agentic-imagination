@@ -84,6 +84,28 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidenc
     expect(result[:previous_narrations]).to eq(history.last(12).map { |row| row[:narrative] })
   end
 
+  it 'does not normalize thousands of observations that cannot beat the current winners' do
+    rows = Array.new(2500) { |i| trace(id: i, content: "Long field #{i}", age: i) }
+    allow(described_class).to receive(:normalize).and_call_original
+    with_policy(trace_limit: 3, recent_limit: 0) do
+      selected = choose(rows: rows.reverse)[:evidence]
+      expect(selected.map { |row| row[:trace_id] }).to eq(%w[0 1 2])
+    end
+    expect(described_class).to have_received(:normalize).at_most(4).times
+  end
+
+  it 'reaches fresh older work behind private, identical and already used records' do
+    old = trace(id: 'old', content: 'A different outcome', age: 20_000)
+    repeated = Array.new(60) { |i| trace(id: i, content: 'Same suggestion', age: i) }
+    hidden = trace(id: 'hidden', content: 'Private observation', domain_tags: ['owner:other'])
+    history = [{ signatures: choose(rows: repeated)[:signatures] }]
+    with_policy(trace_limit: 1) do
+      next_sample = choose(rows: repeated + [hidden, old], previous: history)
+      expect(next_sample[:evidence].first[:trace_id]).to eq('old')
+      expect(next_sample[:new_evidence_count]).to eq(1)
+    end
+  end
+
   it 'uses bounded multilingual excerpts and honors zero capacity' do
     row = trace(id: 1, content: '日本語の文字列')
     with_policy(trace_bytes: 7) do
@@ -179,6 +201,38 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidenc
       fresh_client.execute_dream_cycle
       expect(store.all_traces.size).to eq(after_first)
       expect(llm).not_to have_received(:chat)
+    end
+
+    it 'defers before touching memory during shutdown' do
+      Legion::Settings.with_overlay(client: { shutting_down: true }) do
+        expect(store).not_to receive(:all_traces)
+        expect(fresh_client.execute_dream_cycle).to include(status: :deferred, reason: :shutting_down, phases: {})
+      end
+      expect(llm).not_to have_received(:chat)
+      expect(Dir.children(@directory)).to be_empty
+    end
+
+    it 'starts no journal request or agenda commit if shutdown began during the first inference' do
+      seed(payload: 'Wait for the reader check')
+      before_stop = Legion::Settings[:client].dup
+      begin
+        allow(llm).to receive(:chat) do |caller:, **|
+          expect(caller[:operation]).to eq(:synthesize_agenda)
+          Legion::Settings[:client][:shutting_down] = true
+          result.new({ content: 'ITEM: curious | 0.8 | Repeat the read' })
+        end
+        response = fresh_client.execute_dream_cycle
+        expect(response).to include(status: :deferred, reason: :shutting_down)
+        expect(response[:phases].keys.last).to eq(:agenda_formation)
+        expect(llm).to have_received(:chat).once
+        expect(Dir.children(@directory)).to be_empty
+        expect(store.all_traces.size).to eq(1)
+      ensure
+        Legion::Settings[:client].replace(before_stop)
+      end
+      allow(llm).to receive(:chat).and_return(result.new({ content: 'A fresh reflection' }))
+      expect(fresh_client.execute_dream_cycle[:status]).to eq(:completed)
+      expect(Dir.children(@directory).size).to eq(1)
     end
 
     it 'rotates the live sample, reuses only the most recent scoped narrative, and leaves every original issue open' do
