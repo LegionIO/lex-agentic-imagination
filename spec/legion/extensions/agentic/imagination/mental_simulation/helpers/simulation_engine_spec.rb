@@ -29,6 +29,24 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::MentalSimulation::Helpe
       sim = engine.create_simulation(label: label, domain: domain)
       expect(engine.assess_simulation(simulation_id: sim.id)[:label]).to eq(label)
     end
+
+    it 'preserves existing work when a reduced limit cannot admit another simulation' do
+      pending = engine.create_simulation(label: 'pending', domain: domain)
+      done = engine.create_simulation(label: 'done', domain: domain)
+      engine.abort_simulation(simulation_id: done.id)
+      Legion::Settings.with_overlay(extensions: { agentic: { imagination: { mental_simulation: { max_simulations: 1 } } } }) do
+        expect(engine.create_simulation(label: 'blocked', domain: domain)).to be_nil
+        expect(engine.simulations_by_domain(domain: domain)).to contain_exactly(pending, done)
+      end
+    end
+
+    it 'requires a nonnegative integer capacity' do
+      [-1, 1.5, '1'].each do |limit|
+        Legion::Settings.with_overlay(extensions: { agentic: { imagination: { mental_simulation: { max_simulations: limit } } } }) do
+          expect { engine.create_simulation(label: label, domain: domain) }.to raise_error(ArgumentError, /max_simulations/)
+        end
+      end
+    end
   end
 
   describe '#add_simulation_step' do
@@ -51,7 +69,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::MentalSimulation::Helpe
 
     it 'returns error when max steps reached' do
       sim = engine.create_simulation(label: label, domain: domain)
-      Legion::Extensions::Agentic::Imagination::MentalSimulation::Helpers::Constants::MAX_STEPS_PER_SIM.times do |i|
+      Legion::Extensions::Agentic::Imagination.settings[:mental_simulation][:max_steps_per_sim].times do |i|
         engine.add_simulation_step(simulation_id: sim.id, action: "step #{i}")
       end
       result = engine.add_simulation_step(simulation_id: sim.id, action: 'one too many')

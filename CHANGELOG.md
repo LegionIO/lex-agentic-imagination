@@ -2,6 +2,60 @@
 
 ## [Unreleased]
 
+## [0.1.17] - 2026-12-21
+
+### Fixed
+- Dispatch scheduled dreams through the job engine with task tracking and no downstream relationship checks. Propagate the original inference, journal and compaction errors to the runner.
+- Prepare the requested journal reflection before writing agenda traces. Keep unacknowledged items eligible for retry, use the selected Memory partition, and record committed evidence even when shutdown interrupts a later phase.
+- Defer overlapping cycles and resume unacknowledged SQLite flushes on the same client or hosted runner. Recover the original trace IDs and evidence signatures in process. Discard the receipt when the scope changes or a trace is forgotten.
+- Fit whole observations and cues into 860,000 bytes of JSON by default. Record signatures only for admitted data. With novelty enabled, leave reviewed observations out of the next fresh batch.
+- Skip empty reflections when counting a compaction batch. Keep the checkpoint before a failed read and report oversized pending notes even when the final group is small.
+- Enforce the configured simulation limit across concurrent requests. Preserve pending and running simulations when no slot is available.
+
+### Dependencies
+- Require `legion-llm` 0.16.61 or later for the native `Legion::LLM::Helper#llm_chat` interface. The host selects the model and provider for every dream request.
+- Dream cycles require `lex-agentic-memory` 0.2.5 or later to detect a lost local connection during a flush.
+
+## [0.1.16] - 2026-12-21
+
+### Changed
+- Limit the output reservation for agendas and journal reflections to 32,768 tokens by default. Respect lower host limits and keep the selected input and normal Legion LLM routing intact.
+- Leave decay and tier migration to Memory's actors. Rank by the best possible score before processing full text, and skip new inference when the host is shutting down.
+- Reuse the signature and relevance of repeated public excerpts within one dream selection. Preserve the ranking of individual traces and compatibility with existing journal signatures.
+- Reuse scoped narrations after a verified agent/infra mode change on the same host and Memory partition. Keep compaction checkpoints separate.
+- Send complete selected evidence and scoped reflections through normal Legion LLM chat. Use up to 64 memories, 16 work cues and 12 prior narrations per dream by default.
+- Compare both observations using the same public fields as the agenda. Read scoped journals even after the operator lowers the selection count.
+- Defer a dream when the requested agenda gets no reply. Keep evidence eligible for the next cycle without writing duplicate agenda traces.
+- Read compaction sources independently of the journal excerpt limit. Keep eight sources per batch and two batches per cycle. Allow 4096 bytes per summary line and use the standard output token allowance by default. Explicit byte and token settings still apply.
+
+## [0.1.15] - 2026-12-21
+
+### Changed
+- Recognize weighted agenda lines returned without the optional item prefix or first separator. Reject unrelated lines and retain the Mind Growth category boundary.
+- Rank dream evidence by relevance, recency and recent use. Carry recent scoped narrations, work cues and proposed checks into the prompts. Exclude generated agendas from fresh evidence and preserve open issues.
+- Compact prior dream notes incrementally with configurable batch, cycle, summary, token and byte limits. Resume from the last completed journal batch without adding new agenda traces.
+
+## [0.1.14] - 2026-12-20
+
+### Fixed
+- Accept Mind Growth's `architectural_gap` items, fill open agenda slots by weight and preserve the dream's own items. Report the actual retained count and keep architecture findings distinct from model-generated items.
+- Route dream agenda formation, contradiction resolution and journal narration through the standard Legion LLM chat call. Report provider failures through the logging helper and retain the mechanical agenda fallback.
+- Let simulation maintenance prune the oldest terminal simulation and return a count without discarding pending work.
+- Align `Legion::Extensions::Agentic::Imagination::TimeTravel::Runners::MentalTimeTravel` with its filename so the host discovers its maintenance timer.
+- Keep each scheduled dream's phase results separate. Report runtime failures through the native logging helper and propagate programming errors. Count only accepted Memory writes and confirmed Apollo promotions.
+
+### Changed
+- Read dream defaults from `extensions.agentic.imagination.dream` at execution time, including the agenda limit and journal directory. Direct clients use the same settings as the host.
+- Pass named arguments to the agenda, contradiction and journal helpers. Use Memory's public client and keyword trace APIs for both injected stores and scheduled cycles.
+- Read simulation and journey limits, scoring, vividness, decay and timer intervals from `extensions.agentic.imagination`. A full engine rejects new simulations when every slot is active. Explicit zero limits and `constructed: false` are respected.
+- Configure dream selection, association and contradiction weights and promotion thresholds. The audit compares strength against the active Memory profile's episodic starting strength.
+
+### Dependencies
+- Require `legion-logging` 1.5.0 or later for structured exception reporting and `legion-settings` 1.4.5 or later for native extension defaults.
+- Dream cycles use the optional `lex-agentic-memory` 0.2.4 or later. Tests use the consolidated Self and Affect clients.
+
+## [0.1.13]
+
 ### Fixed
 - update dream cycle and client to use consolidated Agentic namespace paths instead of stale pre-consolidation references
 

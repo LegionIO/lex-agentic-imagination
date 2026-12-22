@@ -5,14 +5,14 @@ Domain consolidation gem for imagination, creativity, and offline simulation. Bu
 ## Overview
 
 **Gem**: `lex-agentic-imagination`
-**Version**: 0.1.0
+**Version**: 0.1.17
 **Namespace**: `Legion::Extensions::Agentic::Imagination`
 
 ## Sub-Modules
 
 | Sub-Module | Source Gem | Purpose |
 |---|---|---|
-| `Imagination::Dream` | `lex-dream` | Autonomous eight-phase dream cycle: consolidation, association, contradiction resolution, agenda |
+| `Imagination::Dream` | `lex-dream` | Nine-phase dream cycle with memory consolidation, agenda formation, reflection and narration |
 | `Imagination::Creativity` | `lex-creativity` | Creative ideation and novel combination generation |
 | `Imagination::Imagery` | `lex-imagination` | Offline simulation and mental imagery of non-present scenarios |
 | `Imagination::MentalSimulation` | `lex-mental-simulation` | Detailed mental simulation engine |
@@ -30,23 +30,276 @@ Domain consolidation gem for imagination, creativity, and offline simulation. Bu
 | `Imagination::Liminal` | `lex-cognitive-liminal` | Threshold and transition states |
 | `Imagination::Constellation` | `lex-cognitive-constellation` | Pattern recognition across dispersed concepts |
 
-## Actors
-
-- `Imagination::Dream::Actors::DreamCycle` — runs every 300s, executes `execute_dream_cycle`
-- `Imagination::Prospection::Actors::Decay` — runs every 300s, executes `update_prospection`
-
 ## Installation
+
+Use Ruby 3.4 or later. The gem requires `legion-settings` 1.4.5 or later,
+`legion-logging` 1.5.0 or later and `legion-llm` 0.16.61 or later.
+Add the second gem for dream cycles.
 
 ```ruby
 gem 'lex-agentic-imagination'
+gem 'lex-agentic-memory', '>= 0.2.5'
 ```
+
+## Scheduled work
+
+The LegionIO host discovers the following local timers. A standalone client runs only when called.
+
+| Component | Default interval | Operation |
+|---|---|---|
+| Dream | 300 seconds | `execute_dream_cycle` runs nine phases for fresh evidence and compacts prior notes when only earlier dreams remain. |
+| Mental simulation | 300 seconds | `prune_completed` removes at most one completed, failed or aborted simulation and reports the count. Pending simulations stay in the engine. |
+| Time travel | 60 seconds | `update_mental_time_travel` decays waypoint vividness. |
+| Prospection | 300 seconds | `update_prospection` applies decay to scenarios. |
+
+Callers using the time travel runner directly should use
+`Legion::Extensions::Agentic::Imagination::TimeTravel::Runners::MentalTimeTravel`.
+
+### Dream agenda
+
+The scheduled actor submits `execute_dream_cycle` to `Legion::Runner` with
+task generation enabled and relationship checks disabled. The job engine
+emits `task.failed` for failures. It records `task.exception` for a raised
+exception when Data is connected and the function is registered.
+
+All four dream operations use `Legion::LLM::Helper#llm_chat` with tools and
+debate disabled. Routing and provider errors propagate to the caller. The
+cycle requests journal narration before writing agenda traces. If a requested
+agenda or narration returns no text, the cycle defers without marking the
+evidence as reviewed. Pending items take priority over compaction on retry.
+When the service is offline or a completed reply has no usable suggestions,
+the cycle derives items from memory and phase results.
+
+The dream's own items take priority in the agenda. If Mind Growth is
+loaded, its highest-weight `architectural_gap` findings fill the remaining slots.
+Consolidation preserves their category, model and coverage as semantic traces.
+Self, Language and Apollo provide optional identity, reflection, narration and
+knowledge promotion. The background cycle skips missing or personal Memory stores.
+
+### Run one cycle
+
+This example uses an injected store and disables journal writes for the call.
+
+```ruby
+require 'legion/extensions/agentic/memory/trace'
+require 'legion/extensions/agentic/imagination'
+
+store = Legion::Extensions::Agentic::Memory::Trace::Helpers::Store.new
+memory = Legion::Extensions::Agentic::Memory::Trace::Client.new(store: store)
+client = Legion::Extensions::Agentic::Imagination::Dream::Client.new(memory: memory)
+Legion::Settings.with_overlay(extensions: { agentic: { imagination: { dream: { journal_enabled: false } } } }) do
+  result = client.execute_dream_cycle
+  result.dig(:phases, :consolidation_commit, :traces_written)
+end
+```
+
+## Configuration
+
+Each component reads its section under `extensions.agentic.imagination`. Set only
+the keys you want to change. Timer intervals are positive numbers of seconds,
+read when the host starts an actor. Limits are nonnegative integers. Scores
+and rates use the range 0 to 1 unless specified otherwise.
+
+```json
+{
+  "extensions": {
+    "agentic": {
+      "imagination": {
+        "dream": { "cycle_interval": 600, "journal_enabled": false },
+        "mental_simulation": { "max_history": 0, "max_steps_per_sim": 20 },
+        "time_travel": { "maintenance_interval": 120, "vividness_decay": 0 }
+      }
+    }
+  }
+}
+```
+
+### Dream settings
+
+Set these keys under `extensions.agentic.imagination.dream`. Overrides apply
+to both the scheduled runner and standalone clients.
+
+| Key | Default | Effect |
+|---|---|---|
+| `cycle_interval` | `300` | Time between scheduled dreams. |
+| `agenda_max_items` | `5` | Maximum retained items. Zero skips agenda generation. |
+| `surfacing_weight` | `0.7` | Agenda weight for an unresolved contradiction. |
+| `association_walk_hops` | `12` | Maximum walk depth. Zero skips traversal. |
+| `association_novelty_threshold` | `0.65` | Minimum score for a new association. |
+| `association_depth_weight` | `0.4` | Share of novelty assigned to depth. Trace type diversity gets the remainder. |
+| `promotion_novelty_threshold` | `0.8` | Associations must exceed this score to reach Apollo. |
+| `consolidation_candidate_threshold` | `5` | Minimum reinforcement count for a weakened episodic trace. |
+| `unresolved.episodic_intensity`, `unresolved.low_confidence` | `0.5`, `0.4` | Select unreinforced traces for the audit and walk when episodic intensity reaches the first threshold or confidence falls below the second. |
+| `unresolved.high_intensity` | `0.6` | Also flag unreinforced traces of any type at this intensity. |
+| `unresolved.negative_valence`, `unresolved.negative_max_reinforcements` | `-0.3`, `1` | Flag semantic and procedural traces below this valence with at most this many reinforcements. |
+| `contradiction_resolution_strategy` | `recency_weighted` | Recency or intensity weighting for mechanical decisions. |
+| `contradiction_recency_weights` | `recency_weighted: 0.6`, `intensity_weighted: 0.3`, `balanced: 0.5` | Recency's share for each strategy. Intensity gets the remainder. |
+| `contradiction_strength_change` | `0.1` | Increase the winning trace's strength and decrease the other by this amount. |
+| `contradiction_valence_threshold` | `0.3` | Minimum absolute valence on both traces. |
+| `contradiction_resolution_margin` | `0.1` | Scores within this margin remain unresolved. |
+| `partition_ttl` | `604800` | Lifetime in seconds for temporary dream records. |
+| `journal_enabled` | `true` | Set to `false` to skip journal narration and disk writes. |
+| `journal_directory` | `logs/dreams` | Relative paths resolve against the working directory at write time. |
+
+The audit uses `extensions.agentic.memory.trace.starting_strengths.episodic`
+to decide whether an episodic trace has weakened.
+
+### Dream evidence and compaction
+
+The scheduled actor ranks distinct work memories by relevance, recency and
+recent use. With a positive novelty weight, a fresh batch excludes observations
+already reviewed in the selection window. Earlier narrations still provide
+context. Eligible direct observations and imprints supply
+work cues such as objectives, constraints and outcomes. The model receives the
+same sample in agenda formation and narration. The narration also receives this
+cycle's proposed checks. An agenda item never clears an unresolved source.
+
+The Memory actors own decay and tier migration. A dream reads the current
+store and marks new consolidation candidates. It ranks candidates by the best
+possible score before processing their full text. This lets it stop once the
+remaining records cannot outrank the current selection.
+A scan reuses signatures and relevance for identical visible excerpts. It
+checks privacy and ranks each trace separately. At most `context.trace_limit`
+excerpts are held for reuse until the scan ends.
+
+With a verified host identity, agent and infra modes can read each other's
+recent narrations for the same owner, machine and Memory partition. This
+preserves the original files and chronological order. Compaction checkpoints
+remain separate. Standalone, worker, lite and unresolved clients retain their
+exact scope.
+
+On shutdown an active request can finish. The cycle defers before another
+phase or journal request. Once Memory accepts the agenda, the cycle saves
+the prepared journal and signatures even if shutdown interrupts a later phase.
+A completed compaction batch keeps its checkpoint.
+
+Only one cycle at a time runs on a given client or on the hosted runner.
+An overlapping call returns `deferred` with reason `cycle_active`. If the
+local Memory flush fails after staging the agenda, the same client or hosted
+runner can finish it on the next call. It reuses the staged trace IDs and
+records the evidence signatures without another inference call. The receipt
+holds no journal prose. It expires after `partition_ttl` and is discarded
+when the store, scope or session changes or a required trace disappears.
+A later proposal with the same text gets a new ID. This recovery is local
+to a running process. Only saved journal and compaction files survive a restart.
+
+Unscoped legacy Markdown is left untouched. Earlier suggestions in the current public
+Memory partition can still be compacted. Owner-tagged rows and personal stores
+are excluded. GAIA's personal narrator continues to handle private partner
+evidence separately by agent, partner and project.
+
+When the remaining material is earlier dream output, the actor groups notes
+into bounded chronological batches. Each batch can produce several questions,
+checks or conflicts. A successfully written `compact-*.md` journal file marks
+the last source processed. Retain these files to retain progress across restarts.
+Late imports older than the saved position are outside the forward scan.
+Compaction leaves the source notes intact, creates no agenda traces, and never
+feeds its own summaries into another compaction. A failed batch remains pending.
+Only usable reflections count toward the batch. A read failure stops the
+scan before it can advance past that entry. A final group below the minimum
+waits for another source. When the byte budget prevents a complete minimum
+batch, the compactor reports `prompt_too_small`.
+
+Agenda and journal requests share the same observations and work cues.
+By default each JSON payload can use 860,000 UTF-8 bytes, including escaping
+and separators. Selection packs whole records and leaves omitted evidence
+eligible for later cycles. If no new record can fit, the cycle reports a
+size error. Increase `context.prompt_bytes` or set `context.trace_bytes` to
+limit individual excerpts. This budget excludes the prompt instructions.
+
+The agenda and journal each request at most 32,768 output tokens by default.
+A smaller host limit takes precedence. Set `context.max_output_tokens` to
+`null` to inherit the host allowance. This setting leaves the input intact.
+The router checks the input and reserved output together before ranking
+eligible offerings. Compaction has its own output limit.
+Conflict checks use the same public fields and require both observations.
+Compaction reads the reflection directly, independently of the journal
+excerpt setting. Legion LLM checks the request against its published inventory
+and chooses the route.
+
+Configure these selection and compaction defaults under `extensions.agentic.imagination.dream` through
+Legion Settings. The actor reads limits on each cycle. A timer interval change
+takes effect at actor startup.
+
+```json
+{
+  "context": {
+    "trace_limit": 64,
+    "history_limit": 12,
+    "selection_window": 24,
+    "recent_limit": 16,
+    "trace_bytes": null,
+    "history_bytes": null,
+    "prompt_bytes": 860000,
+    "max_output_tokens": 32768,
+    "half_life_seconds": 86400,
+    "weights": { "relevance": 0.45, "recency": 0.25, "novelty": 0.30 }
+  },
+  "compaction": {
+    "enabled": true,
+    "min_batch_size": 2,
+    "batch_size": 8,
+    "max_batches_per_cycle": 2,
+    "max_summaries_per_batch": 3,
+    "source_bytes": null,
+    "prompt_bytes": null,
+    "summary_bytes": 4096,
+    "max_output_tokens": null,
+    "context_limit": 3
+  }
+}
+```
+
+A `null` byte limit leaves that field uncapped by Imagination. A positive
+integer sets a UTF-8 byte limit. `context.prompt_bytes` limits the encoded
+JSON for the agenda, journal and conflict checks. `compaction.prompt_bytes` limits the
+whole compaction user message. `summary_bytes` applies to each output line.
+Leave `compaction.max_output_tokens` at `null` to use the standard LLM output allowance
+or supply a positive token count for compaction.
+
+`context.history_limit` controls earlier narrations. Zero disables journal
+history. `compaction.context_limit` limits earlier summary lines in an ordinary
+dream. Zero omits them. To turn off compaction altogether, set
+`compaction.enabled` to false. A disabled journal also disables compaction.
+With default limits, 378 eligible short notes require 48 successful requests
+across 24 compaction cycles. If the router cannot admit a batch, its
+checkpoint stays put. Lower `batch_size` for deployments with smaller windows.
+
+### Mental simulation settings
+
+Set these keys under `extensions.agentic.imagination.mental_simulation`.
+
+| Key | Default | Effect |
+|---|---|---|
+| `maintenance_interval` | `300` | Time between pruning runs. |
+| `max_simulations` | `100` | At capacity, reclaim the oldest completed, failed or aborted simulation. Concurrent callers share the limit. With no free slot the runner returns `max_simulations_reached`. Zero prevents creation. |
+| `max_steps_per_sim` | `50` | Maximum steps per simulation. |
+| `max_history`, `report_limit` | `500`, `5` | Archive size and default ranked report size. Zero disables the corresponding output. |
+| `default_predicted_outcome`, `default_confidence`, `default_risk` | `success`, `0.5`, `0.1` | Initial step values when omitted. |
+| `min_confidence`, `risk_threshold` | `0.5`, `0.6` | Completion requires at least this confidence and less than this risk. |
+| `abort_confidence` | `0.7` | A predicted failure above this confidence aborts the simulation. |
+
+### Time travel settings
+
+Set these keys under `extensions.agentic.imagination.time_travel`.
+
+| Key | Default | Effect |
+|---|---|---|
+| `maintenance_interval` | `60` | Time between vividness updates. |
+| `max_journeys`, `max_waypoints_per_journey` | `50`, `20` | Bound retained journeys and waypoints. A zero limit prevents new entries of that kind. |
+| `max_history`, `report_limit` | `200`, `5` | Archive and recent vividness window size, and default ranked report size. |
+| `default_perspective`, `default_emotional_charge` | `field`, `0.0` | Use `field` or `observer` and a charge from -1 to 1. |
+| `default_vividness`, `default_confidence` | `0.5`, `0.5` | Independent defaults for new waypoints. |
+| `vividness_floor`, `vividness_decay` | `0.1`, `0.015` | Minimum vividness and amount lost on each update. |
+| `temporal_discount`, `construction_error_rate` | `0.02`, `0.1` | Vividness lost per day of distance and the probability of a constructed detail for a manually added waypoint. Explicit `constructed` values take precedence. |
+| `emotional_threshold`, `distant_after_days` | `0.5`, `365` | Minimum absolute emotional charge for enhancement and the distance beyond which a waypoint is distant. |
 
 ## Development
 
 ```bash
 bundle install
-bundle exec rspec        # 1885 examples, 0 failures
-bundle exec rubocop      # 0 offenses
+bundle exec rspec
+bundle exec rubocop
 ```
 
 ## License

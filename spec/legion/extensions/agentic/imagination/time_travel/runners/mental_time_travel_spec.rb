@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-RSpec.describe Legion::Extensions::Agentic::Imagination::TimeTravel::Runners::MentalTimeTravelRunner do
+RSpec.describe Legion::Extensions::Agentic::Imagination::TimeTravel::Runners::MentalTimeTravel do
   subject(:runner) do
     Legion::Extensions::Agentic::Imagination::TimeTravel::Client.new
   end

@@ -1,12 +1,14 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/imagination/dream/runners/dream_cycle'
+
 module Legion
   module Extensions
     module Agentic
       module Imagination
         module Dream
           class Client
-            include Runners::DreamCycle
+            include Legion::Extensions::Agentic::Imagination::Dream::Runners::DreamCycle
 
             attr_reader :dream_store
 
@@ -20,7 +22,7 @@ module Legion
               @emotion     = emotion  || (if defined?(Legion::Extensions::Agentic::Affect::Emotion::Client)
                                             Legion::Extensions::Agentic::Affect::Emotion::Client.new
                                           end)
-              @dream_store = Helpers::DreamStore.new
+              @dream_store = Legion::Extensions::Agentic::Imagination::Dream::Helpers::DreamStore.new
               @phase_data  = {}
             end
 

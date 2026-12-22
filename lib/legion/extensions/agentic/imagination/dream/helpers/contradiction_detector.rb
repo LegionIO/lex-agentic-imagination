@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/imagination/settings'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,14 +9,13 @@ module Legion
         module Dream
           module Helpers
             module ContradictionDetector
-              SCANNABLE_TYPES   = %i[trust semantic].freeze
-              VALENCE_THRESHOLD = 0.3
-              RESOLUTION_MARGIN = 0.1
+              SCANNABLE_TYPES = %i[trust semantic].freeze
 
               module_function
 
-              def detect(store:)
-                traces = SCANNABLE_TYPES.flat_map { |type| store.retrieve_by_type(type) }
+              def detect(store:, **)
+                traces = SCANNABLE_TYPES.flat_map { |type| store.traces_by_type(type: type) }
+                threshold = Legion::Extensions::Agentic::Imagination.settings[:dream][:contradiction_valence_threshold]
 
                 domain_groups = Hash.new { |h, k| h[k] = [] }
                 traces.each do |trace|
@@ -24,7 +25,7 @@ module Legion
                 contradictions = []
                 domain_groups.each do |domain, group|
                   group.combination(2) do |a, b|
-                    next unless opposing_valence?(a, b)
+                    next unless opposing_valence?(a, b, threshold: threshold)
 
                     contradictions << {
                       trace_ids: [a[:trace_id], b[:trace_id]],
@@ -38,41 +39,49 @@ module Legion
                 contradictions
               end
 
-              def resolve(trace_ids:, store:, strategy: :recency_weighted)
-                trace_a = store.get(trace_ids[0])
-                trace_b = store.get(trace_ids[1])
+              def resolve(trace_ids:, store:, strategy: Legion::Extensions::Agentic::Imagination.settings[:dream][:contradiction_resolution_strategy],
+                          verdict: nil, **)
+                return verdict if verdict && verdict[:resolution] == :unresolvable
 
-                score_a = resolution_score(trace_a, strategy)
-                score_b = resolution_score(trace_b, strategy)
+                trace_a, trace_b = trace_ids.map { |id| store.trace(trace_id: id) }
+                return { resolution: :unresolvable, trace_ids: trace_ids } unless trace_a && trace_b
 
-                return { resolution: :unresolvable, trace_ids: trace_ids } if (score_a - score_b).abs <= RESOLUTION_MARGIN
+                if verdict
+                  winner, loser = verdict[:winner_id] == trace_a[:trace_id] ? [trace_a, trace_b] : [trace_b, trace_a]
+                else
+                  score_a = resolution_score(trace_a, strategy.to_sym)
+                  score_b = resolution_score(trace_b, strategy.to_sym)
+                  margin = Legion::Extensions::Agentic::Imagination.settings[:dream][:contradiction_resolution_margin]
+                  return { resolution: :unresolvable, trace_ids: trace_ids } if (score_a - score_b).abs <= margin
 
-                winner, loser = score_a > score_b ? [trace_a, trace_b] : [trace_b, trace_a]
+                  winner, loser = score_a > score_b ? [trace_a, trace_b] : [trace_b, trace_a]
+                end
 
                 now = Time.now.utc
-                winner[:strength]         = [winner[:strength] + 0.1, 1.0].min
+                change = Legion::Extensions::Agentic::Imagination.settings[:dream][:contradiction_strength_change]
+                winner[:strength]         = [winner[:strength] + change, 1.0].min
                 winner[:peak_strength]    = [winner[:peak_strength], winner[:strength]].max
                 winner[:last_reinforced]  = now
 
-                loser[:strength] = [loser[:strength] - 0.1, 0.0].max
+                loser[:strength] = [loser[:strength] - change, 0.0].max
+                store.write_trace(trace: winner)
+                store.write_trace(trace: loser)
 
-                { resolution: :resolved, winner_id: winner[:trace_id], loser_id: loser[:trace_id] }
+                verdict || { resolution: :resolved, winner_id: winner[:trace_id], loser_id: loser[:trace_id] }
               end
 
               def resolution_score(trace, strategy)
                 recency   = 1.0 / (1.0 + (Time.now.utc - trace[:last_reinforced]))
                 intensity = trace[:emotional_intensity]
-                case strategy
-                when :recency_weighted   then (recency * 0.6) + (intensity * 0.4)
-                when :intensity_weighted then (recency * 0.3) + (intensity * 0.7)
-                else (recency * 0.5) + (intensity * 0.5)
-                end
+                key = %i[recency_weighted intensity_weighted].include?(strategy) ? strategy : :balanced
+                weight = Legion::Extensions::Agentic::Imagination.settings[:dream][:contradiction_recency_weights][key]
+                (recency * weight) + (intensity * (1.0 - weight))
               end
               private_class_method :resolution_score
 
-              def opposing_valence?(trace_a, trace_b)
-                return false if trace_a[:emotional_valence].abs < VALENCE_THRESHOLD
-                return false if trace_b[:emotional_valence].abs < VALENCE_THRESHOLD
+              def opposing_valence?(trace_a, trace_b, threshold:)
+                return false if trace_a[:emotional_valence].abs < threshold
+                return false if trace_b[:emotional_valence].abs < threshold
 
                 trace_a[:emotional_valence].positive? != trace_b[:emotional_valence].positive?
               end

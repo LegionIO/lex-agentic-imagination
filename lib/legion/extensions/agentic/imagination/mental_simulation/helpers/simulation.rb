@@ -1,6 +1,9 @@
 # frozen_string_literal: true
 
 require 'securerandom'
+require 'legion/extensions/agentic/imagination/settings'
+require 'legion/extensions/agentic/imagination/mental_simulation/helpers/constants'
+require 'legion/extensions/agentic/imagination/mental_simulation/helpers/simulation_step'
 
 module Legion
   module Extensions
@@ -9,11 +12,9 @@ module Legion
         module MentalSimulation
           module Helpers
             class Simulation
-              include Constants
-
               attr_reader :id, :label, :domain, :steps, :state, :created_at, :completed_at
 
-              def initialize(label:, domain:)
+              def initialize(label:, domain:, **)
                 @id           = SecureRandom.uuid
                 @label        = label
                 @domain       = domain.to_sym
@@ -23,9 +24,13 @@ module Legion
                 @completed_at = nil
               end
 
-              def add_step(action:, predicted_outcome: :success, confidence: 0.5, risk: 0.1,
-                           preconditions: [], postconditions: [])
-                step = SimulationStep.new(
+              def add_step(action:, predicted_outcome: Legion::Extensions::Agentic::Imagination.settings[:mental_simulation][:default_predicted_outcome],
+                           confidence: Legion::Extensions::Agentic::Imagination.settings[:mental_simulation][:default_confidence],
+                           risk: Legion::Extensions::Agentic::Imagination.settings[:mental_simulation][:default_risk],
+                           preconditions: [], postconditions: [], **)
+                return if @steps.size >= Legion::Extensions::Agentic::Imagination.settings[:mental_simulation][:max_steps_per_sim]
+
+                step = Legion::Extensions::Agentic::Imagination::MentalSimulation::Helpers::SimulationStep.new(
                   action:            action,
                   predicted_outcome: predicted_outcome,
                   confidence:        confidence,
@@ -37,60 +42,53 @@ module Legion
                 step
               end
 
-              def run!
+              def run!(**)
                 @state = :running
-                accumulated_risk = 0.0
+                threshold = Legion::Extensions::Agentic::Imagination.settings[:mental_simulation][:abort_confidence]
+                return abort! if @steps.any? { |step| step.predicted_outcome == :failure && step.confidence > threshold }
 
-                @steps.each do |step|
-                  accumulated_risk += step.risk * RISK_ACCUMULATION_RATE
-
-                  next unless step.predicted_outcome == :failure && step.confidence > 0.7
-
-                  @state = :aborted
-                  return self
-                end
-
-                final_state = overall_confidence >= 0.5 && cumulative_risk < 0.6 ? :completed : :failed
-                @state        = final_state
+                @state = acceptable? ? :completed : :failed
                 @completed_at = Time.now.utc
                 self
               end
 
-              def abort!
+              def abort!(**)
                 @state        = :aborted
                 @completed_at = Time.now.utc
                 self
               end
 
-              def overall_confidence
+              def overall_confidence(**)
                 return 0.0 if @steps.empty?
 
                 @steps.reduce(1.0) { |prod, step| prod * step.confidence }
               end
 
-              def cumulative_risk
+              def cumulative_risk(**)
                 return 0.0 if @steps.empty?
 
                 1.0 - @steps.reduce(1.0) { |prod, step| prod * (1.0 - step.risk) }
               end
 
-              def favorable?
-                @state == :completed && overall_confidence >= 0.5 && cumulative_risk < 0.6
+              def favorable?(**)
+                @state == :completed && acceptable?
               end
 
-              def confidence_label
-                CONFIDENCE_LABELS.find { |range, _| range.cover?(overall_confidence) }&.last || :very_doubtful
+              def confidence_label(**)
+                labels = Legion::Extensions::Agentic::Imagination::MentalSimulation::Helpers::Constants::CONFIDENCE_LABELS
+                labels.find { |range, _| range.cover?(overall_confidence) }.last
               end
 
-              def risk_label
-                RISK_LABELS.find { |range, _| range.cover?(cumulative_risk) }&.last || :negligible
+              def risk_label(**)
+                labels = Legion::Extensions::Agentic::Imagination::MentalSimulation::Helpers::Constants::RISK_LABELS
+                labels.find { |range, _| range.cover?(cumulative_risk) }.last
               end
 
-              def step_count
+              def step_count(**)
                 @steps.size
               end
 
-              def to_h
+              def to_h(**)
                 {
                   id:                 @id,
                   label:              @label,
@@ -106,6 +104,13 @@ module Legion
                   created_at:         @created_at,
                   completed_at:       @completed_at
                 }
+              end
+
+              private
+
+              def acceptable?
+                simulation = Legion::Extensions::Agentic::Imagination.settings[:mental_simulation]
+                overall_confidence >= simulation[:min_confidence] && cumulative_risk < simulation[:risk_threshold]
               end
             end
           end

@@ -7,16 +7,6 @@ module Legion
         module TimeTravel
           module Helpers
             module Constants
-              MAX_JOURNEYS              = 50
-              MAX_WAYPOINTS_PER_JOURNEY = 20
-              MAX_HISTORY               = 200
-              DEFAULT_VIVIDNESS         = 0.5
-              VIVIDNESS_FLOOR           = 0.1
-              VIVIDNESS_DECAY           = 0.015
-              CONSTRUCTION_ERROR_RATE   = 0.1
-              TEMPORAL_DISCOUNT         = 0.02
-              EMOTIONAL_ENHANCEMENT     = 0.15
-
               JOURNEY_TYPES        = %i[retrospection prospection].freeze
               JOURNEY_STATES       = %i[planning traveling arrived reflecting completed].freeze
               TEMPORAL_PERSPECTIVES = %i[observer field].freeze

@@ -1,15 +1,21 @@
 # frozen_string_literal: true
 
+require 'legion/logging'
+require 'legion/extensions/agentic/imagination/settings'
+require 'legion/extensions/agentic/imagination/time_travel/helpers/time_traveler'
+
 module Legion
   module Extensions
     module Agentic
       module Imagination
         module TimeTravel
           module Runners
-            module MentalTimeTravelRunner
-              include Legion::Extensions::Helpers::Lex if defined?(Legion::Extensions::Helpers::Lex)
+            module MentalTimeTravel
+              include Legion::Logging::Helper
+              extend self
 
-              def create_journey(journey_type:, domain:, destination:, temporal_target:, perspective: :field, **)
+              def create_journey(journey_type:, domain:, destination:, temporal_target:,
+                                 perspective: Legion::Extensions::Agentic::Imagination.settings[:time_travel][:default_perspective], **)
                 log.debug("[mental_time_travel] create_journey type=#{journey_type} domain=#{domain}")
                 journey = traveler.create_journey(
                   journey_type:    journey_type,
@@ -18,18 +24,26 @@ module Legion
                   temporal_target: temporal_target,
                   perspective:     perspective
                 )
+                return { success: false, error: :journeys_disabled } unless journey
+
                 { success: true, journey_id: journey.id, journey_type: journey.journey_type, state: journey.state }
-              rescue ArgumentError => e
+              rescue Legion::Extensions::Agentic::Imagination::TimeTravel::Helpers::MentalJourney::InvalidJourneyType => e
+                handle_exception(e, level: :warn, operation: :create_journey)
                 { success: false, error: e.message }
               end
 
-              def add_journey_waypoint(journey_id:, description:, temporal_distance:, **)
+              def add_journey_waypoint(journey_id:, description:, temporal_distance:,
+                                       vividness: Legion::Extensions::Agentic::Imagination.settings[:time_travel][:default_vividness],
+                                       confidence: Legion::Extensions::Agentic::Imagination.settings[:time_travel][:default_confidence],
+                                       emotional_charge: Legion::Extensions::Agentic::Imagination.settings[:time_travel][:default_emotional_charge],
+                                       constructed: nil, **)
                 log.debug("[mental_time_travel] add_waypoint journey=#{journey_id[0..7]}")
                 traveler.add_waypoint(
                   journey_id:        journey_id,
                   description:       description,
                   temporal_distance: temporal_distance,
-                  **extract_waypoint_opts(**)
+                  vividness: vividness, confidence: confidence,
+                  emotional_charge: emotional_charge, constructed: constructed
                 )
               end
 
@@ -114,10 +128,12 @@ module Legion
               private
 
               def traveler
-                @traveler ||= Helpers::TimeTraveler.new
+                @traveler ||= Legion::Extensions::Agentic::Imagination::TimeTravel::Helpers::TimeTraveler.new
               end
 
               def build_journey_result(journey)
+                return { success: false, error: :journeys_disabled } unless journey
+
                 {
                   success:             true,
                   journey_id:          journey.id,
@@ -125,15 +141,6 @@ module Legion
                   state:               journey.state,
                   narrative_coherence: journey.narrative_coherence,
                   waypoint_count:      journey.waypoints.size
-                }
-              end
-
-              def extract_waypoint_opts(**opts)
-                {
-                  vividness:        opts.fetch(:vividness, Helpers::Constants::DEFAULT_VIVIDNESS),
-                  emotional_charge: opts.fetch(:emotional_charge, 0.0),
-                  confidence:       opts.fetch(:confidence, Helpers::Constants::DEFAULT_VIVIDNESS),
-                  constructed:      opts.fetch(:constructed, false)
                 }
               end
             end

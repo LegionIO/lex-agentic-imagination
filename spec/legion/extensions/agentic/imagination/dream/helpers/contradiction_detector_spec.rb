@@ -20,8 +20,8 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Contrad
         emotional_valence:   -0.7,
         emotional_intensity: 0.6
       )
-      store.store(t1)
-      store.store(t2)
+      store.write_trace(trace: t1)
+      store.write_trace(trace: t2)
 
       results = described_class.detect(store: store)
       expect(results.size).to eq(1)
@@ -46,8 +46,8 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Contrad
         emotional_valence:   -0.8,
         emotional_intensity: 0.7
       )
-      store.store(t1)
-      store.store(t2)
+      store.write_trace(trace: t1)
+      store.write_trace(trace: t2)
 
       results = described_class.detect(store: store)
       expect(results).to be_empty
@@ -68,8 +68,8 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Contrad
         emotional_valence:   0.8,
         emotional_intensity: 0.5
       )
-      store.store(t1)
-      store.store(t2)
+      store.write_trace(trace: t1)
+      store.write_trace(trace: t2)
 
       results = described_class.detect(store: store)
       expect(results).to be_empty
@@ -90,8 +90,8 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Contrad
         emotional_valence:   -0.9,
         emotional_intensity: 0.8
       )
-      store.store(t1)
-      store.store(t2)
+      store.write_trace(trace: t1)
+      store.write_trace(trace: t2)
 
       results = described_class.detect(store: store)
       expect(results).to be_empty
@@ -107,7 +107,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Contrad
         emotional_valence:   0.8,
         emotional_intensity: 0.9
       )
-      store.store(t)
+      store.write_trace(trace: t)
       t
     end
 
@@ -120,7 +120,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Contrad
         emotional_intensity: 0.1
       )
       t[:last_reinforced] = Time.now.utc - 86_400
-      store.store(t)
+      store.write_trace(trace: t)
       t
     end
 
@@ -141,8 +141,8 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Contrad
       expect(result[:winner_id]).to eq(recent_trace[:trace_id])
       expect(result[:loser_id]).to eq(old_trace[:trace_id])
 
-      winner = store.get(recent_trace[:trace_id])
-      loser  = store.get(old_trace[:trace_id])
+      winner = store.trace(trace_id: recent_trace[:trace_id])
+      loser  = store.trace(trace_id: old_trace[:trace_id])
 
       expect(winner[:strength]).to be > winner_strength_before
       expect(loser[:strength]).to be < loser_strength_before
@@ -159,7 +159,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Contrad
         emotional_intensity: 0.5
       )
       t1[:last_reinforced] = now
-      store.store(t1)
+      store.write_trace(trace: t1)
 
       t2 = trace_helper.new_trace(
         type:                :trust,
@@ -169,7 +169,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Contrad
         emotional_intensity: 0.5
       )
       t2[:last_reinforced] = now
-      store.store(t2)
+      store.write_trace(trace: t2)
 
       result = described_class.resolve(
         trace_ids: [t1[:trace_id], t2[:trace_id]],
@@ -178,6 +178,15 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Contrad
       )
 
       expect(result[:resolution]).to eq(:unresolvable)
+    end
+
+    it 'persists a model verdict through the public Memory write API' do
+      ids = [recent_trace[:trace_id], old_trace[:trace_id]]
+      verdict = { resolution: :resolved, winner_id: ids.last, loser_id: ids.first, reasoning: 'Reviewed the evidence' }
+      expect(store).to receive(:write_trace).with(trace: hash_including(trace_id: ids.last)).and_call_original
+      expect(store).to receive(:write_trace).with(trace: hash_including(trace_id: ids.first)).and_call_original
+      expect(described_class.resolve(trace_ids: ids, store: store, verdict: verdict)).to eq(verdict)
+      expect(store.trace(trace_id: ids.last)[:strength]).to be > old_trace[:strength]
     end
   end
 end

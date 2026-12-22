@@ -15,13 +15,13 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::DreamSt
     end
 
     it 'respects AGENDA_MAX_ITEMS limit' do
-      max = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Constants::AGENDA_MAX_ITEMS
+      max = Legion::Extensions::Agentic::Imagination.settings[:dream][:agenda_max_items]
       (max + 3).times { |i| store.add_agenda_item(type: :curious, content: "item #{i}", weight: 0.5) }
       expect(store.agenda.size).to eq(max)
     end
 
     it 'drops oldest items when limit exceeded' do
-      max = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Constants::AGENDA_MAX_ITEMS
+      max = Legion::Extensions::Agentic::Imagination.settings[:dream][:agenda_max_items]
       (max + 2).times { |i| store.add_agenda_item(type: :surfacing, content: "item #{i}", weight: 0.5) }
       contents = store.agenda.map { |item| item[:content] }
       expect(contents).not_to include('item 0')
@@ -100,7 +100,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::DreamSt
   end
 
   describe 'TTL expiration' do
-    let(:ttl) { Legion::Extensions::Agentic::Imagination::Dream::Helpers::Constants::DREAM_PARTITION_TTL }
+    let(:ttl) { Legion::Extensions::Agentic::Imagination.settings[:dream][:partition_ttl] }
 
     it 'expires agenda items older than DREAM_PARTITION_TTL' do
       store.add_agenda_item(type: :unresolved, content: 'stale', weight: 0.5)

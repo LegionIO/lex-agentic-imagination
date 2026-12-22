@@ -47,10 +47,10 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::TimeTravel::Helpers::Te
       expect(waypoint.constructed_detail).to be(false)
     end
 
-    it 'clamps vividness to VIVIDNESS_FLOOR minimum' do
+    it 'clamps vividness to the configured floor minimum' do
       wp = described_class.new(index: 0, description: 'test', temporal_distance: 10, vividness: 0.0)
       expect(wp.vividness).to be_within(0.001).of(
-        Legion::Extensions::Agentic::Imagination::TimeTravel::Helpers::Constants::VIVIDNESS_FLOOR
+        Legion::Extensions::Agentic::Imagination.settings[:time_travel][:vividness_floor]
       )
     end
 
@@ -114,19 +114,19 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::TimeTravel::Helpers::Te
   end
 
   describe '#decay_vividness!' do
-    it 'reduces vividness by VIVIDNESS_DECAY' do
+    it 'reduces vividness by the configured decay' do
       original = waypoint.vividness
       waypoint.decay_vividness!
-      expected = original - Legion::Extensions::Agentic::Imagination::TimeTravel::Helpers::Constants::VIVIDNESS_DECAY
+      expected = original - Legion::Extensions::Agentic::Imagination.settings[:time_travel][:vividness_decay]
       expect(waypoint.vividness).to be_within(0.001).of(expected)
     end
 
-    it 'does not decay below VIVIDNESS_FLOOR' do
+    it 'does not decay below the configured floor' do
       wp = described_class.new(index: 0, description: 'test', temporal_distance: 10,
-                               vividness: Legion::Extensions::Agentic::Imagination::TimeTravel::Helpers::Constants::VIVIDNESS_FLOOR)
+                               vividness: Legion::Extensions::Agentic::Imagination.settings[:time_travel][:vividness_floor])
       100.times { wp.decay_vividness! }
       expect(wp.vividness).to be_within(0.001).of(
-        Legion::Extensions::Agentic::Imagination::TimeTravel::Helpers::Constants::VIVIDNESS_FLOOR
+        Legion::Extensions::Agentic::Imagination.settings[:time_travel][:vividness_floor]
       )
     end
   end

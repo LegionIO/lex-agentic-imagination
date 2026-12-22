@@ -1,15 +1,17 @@
 # frozen_string_literal: true
 
+require 'legion/extensions/agentic/imagination/mental_simulation/runners/mental_simulation'
+
 module Legion
   module Extensions
     module Agentic
       module Imagination
         module MentalSimulation
           class Client
-            include Runners::MentalSimulation
+            include Legion::Extensions::Agentic::Imagination::MentalSimulation::Runners::MentalSimulation
 
             def initialize(**)
-              @engine = Helpers::SimulationEngine.new
+              @engine = Legion::Extensions::Agentic::Imagination::MentalSimulation::Helpers::SimulationEngine.new
             end
 
             private

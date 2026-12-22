@@ -33,9 +33,9 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Associa
 
   before do
     # Store all traces
-    memory_store.store(trace_a)
-    memory_store.store(trace_b)
-    memory_store.store(trace_c)
+    memory_store.write_trace(trace: trace_a)
+    memory_store.write_trace(trace: trace_b)
+    memory_store.write_trace(trace: trace_c)
 
     # Link: a -> b -> c (bidirectional)
     trace_a[:associated_traces] << trace_b[:trace_id]
@@ -101,7 +101,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Associa
         emotional_intensity: 0.4,
         unresolved:          true
       )
-      memory_store.store(trace_d)
+      memory_store.write_trace(trace: trace_d)
 
       result = described_class.select_start_trace(store: memory_store)
       expect(result).not_to be_nil
@@ -113,8 +113,8 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Associa
     it 'returns nil when no unresolved episodic traces exist' do
       # Only b and c are in a fresh store with no unresolved episodics
       fresh_store = Legion::Extensions::Agentic::Memory::Trace::Helpers::Store.new
-      fresh_store.store(trace_b)
-      fresh_store.store(trace_c)
+      fresh_store.write_trace(trace: trace_b)
+      fresh_store.write_trace(trace: trace_c)
 
       result = described_class.select_start_trace(store: fresh_store)
       expect(result).to be_nil

@@ -9,7 +9,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Agenda 
         walk_results:      [{ trace_id: 'b', path: %w[s b], novelty_score: 0.9 }],
         entropy:           { classification: :high_entropy, trend: :rising, entropy: 0.8 }
       }
-      items = described_class.build_from_phases(phase_outputs)
+      items = described_class.build_from_phases(**phase_outputs)
       types = items.map { |i| i[:type] }
       expect(types).to include(:unresolved, :surfacing, :curious, :corrective)
     end
@@ -21,7 +21,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Agenda 
         walk_results:      [],
         entropy:           { classification: :normal, trend: :stable, entropy: 0.4 }
       }
-      items = described_class.build_from_phases(phase_outputs)
+      items = described_class.build_from_phases(**phase_outputs)
       expect(items.map { |i| i[:type] }).not_to include(:corrective)
     end
 
@@ -32,7 +32,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Agenda 
         walk_results:      [],
         entropy:           { classification: :high_entropy, trend: :stable, entropy: 0.8 }
       }
-      items = described_class.build_from_phases(phase_outputs)
+      items = described_class.build_from_phases(**phase_outputs)
       expect(items.map { |i| i[:type] }).not_to include(:corrective)
     end
 
@@ -43,7 +43,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Agenda 
         contradictions:    [{ resolution: :resolved, winner_id: 'x', loser_id: 'y' }],
         entropy:           { classification: :normal, trend: :stable, entropy: 0.4 }
       }
-      items = described_class.build_from_phases(phase_outputs)
+      items = described_class.build_from_phases(**phase_outputs)
       expect(items.map { |i| i[:type] }).not_to include(:surfacing)
     end
 
@@ -54,7 +54,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Agenda 
         walk_results:      [],
         entropy:           { classification: :normal, trend: :stable, entropy: 0.4 }
       }
-      items = described_class.build_from_phases(phase_outputs)
+      items = described_class.build_from_phases(**phase_outputs)
       expect(items.first[:weight]).to eq(0.7)
     end
 
@@ -65,7 +65,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Agenda 
         walk_results:      [{ trace_id: 'b', path: %w[s b], novelty_score: 0.85 }],
         entropy:           { classification: :normal, trend: :stable, entropy: 0.4 }
       }
-      items = described_class.build_from_phases(phase_outputs)
+      items = described_class.build_from_phases(**phase_outputs)
       curious = items.find { |i| i[:type] == :curious }
       expect(curious[:weight]).to eq(0.85)
     end
@@ -77,7 +77,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Agenda 
         walk_results:      [],
         entropy:           { classification: :normal, trend: :stable, entropy: 0.4 }
       }
-      items = described_class.build_from_phases(phase_outputs)
+      items = described_class.build_from_phases(**phase_outputs)
       surfacing = items.find { |i| i[:type] == :surfacing }
       expect(surfacing[:weight]).to eq(0.7)
     end
@@ -89,7 +89,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Agenda 
         walk_results:      [],
         entropy:           { classification: :high_entropy, trend: :rising, entropy: 0.95 }
       }
-      items = described_class.build_from_phases(phase_outputs)
+      items = described_class.build_from_phases(**phase_outputs)
       corrective = items.find { |i| i[:type] == :corrective }
       expect(corrective[:weight]).to eq(0.95)
     end
@@ -101,7 +101,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Agenda 
         walk_results:      [],
         entropy:           { classification: :normal, trend: :stable, entropy: 0.4 }
       }
-      items = described_class.build_from_phases(phase_outputs)
+      items = described_class.build_from_phases(**phase_outputs)
       items.each { |item| expect(item).to have_key(:created_at) }
     end
 
@@ -112,7 +112,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Agenda 
         walk_results:      [],
         entropy:           { classification: :normal, trend: :stable, entropy: 0.2 }
       }
-      expect(described_class.build_from_phases(phase_outputs)).to eq([])
+      expect(described_class.build_from_phases(**phase_outputs)).to eq([])
     end
   end
 
@@ -122,7 +122,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Agenda 
         { type: :curious,    content: { path: %w[a b c] }, weight: 0.8,  created_at: Time.now.utc },
         { type: :unresolved, content: { trace_id: 'x' },   weight: 0.6,  created_at: Time.now.utc }
       ]
-      traces = described_class.to_semantic_traces(items)
+      traces = described_class.to_semantic_traces(agenda_items: items)
       expect(traces.size).to eq(2)
       expect(traces.first[:trace_type]).to eq(:semantic)
       expect(traces.first[:emotional_intensity]).to eq(0.8)
@@ -134,7 +134,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Agenda 
       items = [
         { type: :surfacing, content: { trace_ids: %w[x y], domain: 'auth' }, weight: 0.7, created_at: Time.now.utc }
       ]
-      traces = described_class.to_semantic_traces(items)
+      traces = described_class.to_semantic_traces(agenda_items: items)
       payload = traces.first[:content_payload]
       expect(payload[:dream_agenda]).to eq(:surfacing)
       expect(payload[:trace_ids]).to eq(%w[x y])
@@ -142,7 +142,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Agenda 
     end
 
     it 'returns empty array for empty input' do
-      expect(described_class.to_semantic_traces([])).to eq([])
+      expect(described_class.to_semantic_traces(agenda_items: [])).to eq([])
     end
   end
 end

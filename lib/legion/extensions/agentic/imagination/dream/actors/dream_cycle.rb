@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'legion/extensions/actors/every'
+require 'legion/extensions/agentic/imagination/settings'
 
 module Legion
   module Extensions
@@ -9,33 +10,12 @@ module Legion
         module Dream
           module Actor
             class DreamCycle < Legion::Extensions::Actors::Every
-              def runner_class
-                Legion::Extensions::Agentic::Imagination::Dream::Runners::DreamCycle
-              end
+              generate_task true
+              check_subtask false
 
-              def runner_function
-                'execute_dream_cycle'
-              end
+              def time(**) = Legion::Extensions::Agentic::Imagination.settings[:dream][:cycle_interval]
 
-              def time
-                300
-              end
-
-              def run_now?
-                false
-              end
-
-              def use_runner?
-                false
-              end
-
-              def check_subtask?
-                false
-              end
-
-              def generate_task?
-                false
-              end
+              def function = :execute_dream_cycle
             end
           end
         end

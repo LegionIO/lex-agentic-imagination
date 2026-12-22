@@ -1,6 +1,13 @@
 # frozen_string_literal: true
 
 require 'fileutils'
+require 'tempfile'
+require 'legion/json'
+require 'legion/json/helper'
+require 'legion/extensions/agentic/imagination/dream/helpers/evidence'
+require 'legion/logging/helper'
+require 'legion/extensions/agentic/imagination/settings'
+require 'legion/extensions/agentic/imagination/dream/helpers/llm_enhancer'
 
 module Legion
   module Extensions
@@ -10,29 +17,155 @@ module Legion
           module Helpers
             module DreamJournal
               extend Legion::Logging::Helper
-
-              JOURNAL_DIR = File.join(Dir.pwd, 'logs', 'dreams')
+              extend Legion::JSON::Helper
 
               module_function
 
-              def write_entry(results:, phase_data:, dream_store:)
-                FileUtils.mkdir_p(JOURNAL_DIR)
+              # Scope the file names by instance and Memory partition. A legacy
+              # journal has no trustworthy scope and is never sent to a model.
+              def scope(partition:, **)
+                Digest::SHA256.hexdigest(json_dump([Legion::Settings[:client][:name], partition]))
+              end
 
-                timestamp = Time.now.utc.strftime('%Y-%m-%d_%H%M%S')
-                path = File.join(JOURNAL_DIR, "dream-#{timestamp}.md")
+              def recent(scope:, partition: nil, **)
+                dream = Legion::Extensions::Agentic::Imagination.settings[:dream]
+                limits = dream[:context]
+                return [] unless dream[:journal_enabled] && limits[:history_limit].positive?
 
-                content = build_entry(results, phase_data, dream_store)
-                File.write(path, content)
+                Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.validate!(config: limits)
+
+                directory = File.expand_path(dream[:journal_directory])
+                return [] unless File.directory?(directory)
+
+                scopes = history_scopes(scope: scope, partition: partition)
+                pattern = /\Adream-\d{4}-\d\d-\d\d_\d{6}_\d{9}-#{Regexp.union(scopes)}\.md\z/
+                names = Dir.each_child(directory).lazy.grep(pattern).max([limits[:history_limit], limits[:selection_window]].max)
+                names.reverse.filter_map do |name|
+                  read_entry(path: File.join(directory, name), narrative_bytes: limits[:history_bytes])
+                rescue IOError, SystemCallError => e
+                  handle_exception(e, level: :warn, operation: :read_dream_entry)
+                  nil
+                end
+              rescue IOError, SystemCallError => e
+                handle_exception(e, level: :warn, operation: :read_dream_history)
+                []
+              end
+
+              # Only a bound host identity can establish that the two runtime
+              # modes refer to the same owner, machine and Memory partition.
+              def history_scopes(scope:, partition:, **)
+                return [scope] unless partition && defined?(Legion::Identity::Process) && defined?(Legion::Mode)
+
+                identity = Legion::Identity::Process
+                return [scope] unless identity.resolved? && %i[agent infra].include?(identity.mode)
+
+                name = Legion::Settings[:client][:name]
+                return [scope] unless name == identity.queue_prefix && scope == self.scope(partition: partition)
+
+                mode, suffix = name.split('.', 2)
+                return [scope] unless mode == identity.mode.to_s && suffix
+
+                alternate = mode == 'agent' ? "infra.#{suffix}" : "agent.#{suffix}"
+                [scope, Digest::SHA256.hexdigest(json_dump([alternate, partition]))]
+              end
+              private_class_method :history_scopes
+
+              def pending(scope:, cursor:, limit:, **)
+                dream = Legion::Extensions::Agentic::Imagination.settings[:dream]
+                return [] unless limit.positive? && dream[:journal_enabled] && dream[:context][:history_limit].positive?
+
+                directory = File.expand_path(dream[:journal_directory])
+                return [] unless File.directory?(directory)
+
+                # Count usable reflections. A failed read must stop compaction
+                # before a later file can advance the checkpoint past it.
+                entries = pending_entries(directory: directory, scope: scope, cursor: cursor)
+                entries.take_while { !Legion::Settings[:client][:shutting_down] }.filter_map do |key, name|
+                  record = read_entry(path: File.join(directory, name), narrative_bytes: dream[:compaction][:source_bytes])
+                  [key, record[:narrative]] if record && record[:narrative]
+                end.first(limit)
+              end
+
+              # Fixed-width filenames sort chronologically. Only names within
+              # the same microsecond need the digest tie-breaker used by cursors.
+              def pending_entries(directory:, scope:, cursor:)
+                pattern = /\Adream-(\d{4}-\d\d-\d\d_\d{6}_\d{6})\d{3}-#{Regexp.escape(scope)}\.md\z/
+                lower = cursor&.sub(/\A(\d{4})(\d\d)(\d\d)_(\d{6})_(\d{6})-.+\z/, 'dream-\1-\2-\3_\4_\5')
+                names = Dir.each_child(directory).select { |name| (!lower || name >= lower) && name.valid_encoding? && pattern.match?(name) }
+                names.sort!.lazy.chunk { |name| name[pattern, 1] }.flat_map do |stamp, group|
+                  time = stamp.delete('-')
+                  group.filter_map do |name|
+                    key = "#{time}-#{Digest::SHA256.hexdigest(name)}"
+                    [key, name] unless cursor && key <= cursor
+                  end.sort_by!(&:first)
+                end
+              end
+              private_class_method :pending_entries
+
+              # The writer may have selected more traces under an earlier policy.
+              def read_signatures(file:)
+                return unless file.gets(96)&.start_with?('# Dream Cycle')
+
+                header = file.gets
+                return unless header&.valid_encoding?
+
+                match = header.match(/\A<!-- Evidence: ([a-f0-9,]*) -->\n\z/)
+                return unless match
+
+                signatures = match[1].split(',', -1)
+                signatures if signatures.all? { |signature| signature.size == 64 }
+              end
+              private_class_method :read_signatures
+
+              def read_entry(path:, narrative_bytes:, **)
+                return unless File.lstat(path).file?
+
+                File.open(path, File::RDONLY | File::NOFOLLOW) do |file|
+                  signatures = read_signatures(file: file)
+                  next unless signatures
+
+                  marker = "\n## Reflection\n\n"
+                  next { signatures: signatures, narrative: nil } unless file.read(marker.bytesize) == marker
+
+                  # Reflections can contain Markdown rules of their own.
+                  separator = "\n\n---\n\n## Phase 1: Memory Audit"
+                  reflection = file.gets(separator, narrative_bytes && (narrative_bytes + separator.bytesize))
+                  next unless reflection && (reflection.end_with?(separator) || (narrative_bytes && reflection.bytesize >= narrative_bytes))
+
+                  reflection = reflection.delete_suffix(separator)
+                  text = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.clip(
+                    text: reflection.force_encoding('UTF-8').scrub(''), limit: narrative_bytes
+                  )
+                  { signatures: signatures, narrative: text.empty? ? nil : text }
+                end
+              end
+              private_class_method :read_entry
+
+              def write_entry(results:, phase_data:, **)
+                dream = Legion::Extensions::Agentic::Imagination.settings[:dream]
+                return unless dream[:journal_enabled]
+
+                directory = File.expand_path(dream[:journal_directory])
+                FileUtils.mkdir_p(directory)
+
+                timestamp = Time.now.utc.strftime('%Y-%m-%d_%H%M%S_%9N')
+                key = phase_data.fetch(:journal_scope) { scope(partition: nil) }
+                path = File.join(directory, "dream-#{timestamp}-#{key}.md")
+
+                content = build_entry(results: results, phase_data: phase_data)
+                Tempfile.create('dream', directory) do |file|
+                  file.write(content)
+                  file.close
+                  File.rename(file.path, path)
+                end
 
                 log.info("[dream] journal written to #{path}")
                 path
-              rescue StandardError => e
-                log.warn("[dream] journal write failed: #{e.message}")
-                nil
               end
 
-              def build_entry(results, phase_data, _dream_store)
-                lines = ["# Dream Cycle — #{Time.now.utc.strftime('%Y-%m-%d %H:%M:%S UTC')}", '']
+              def build_entry(results:, phase_data:, **)
+                lines = ["# Dream Cycle — #{Time.now.utc.strftime('%Y-%m-%d %H:%M:%S UTC')}", "<!-- Evidence: #{Array(phase_data[:signatures]).join(',')} -->",
+                         '']
                 section_narrative(lines, results, phase_data)
                 section_memory_audit(lines, results, phase_data)
                 section_association_walk(lines, results, phase_data)
@@ -46,9 +179,11 @@ module Legion
               end
 
               def section_narrative(lines, results, phase_data)
-                return unless LlmEnhancer.available?
+                narrative = phase_data.fetch(:journal_narrative) do
+                  return unless Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnhancer.available?
 
-                narrative = LlmEnhancer.narrate_journal(results, phase_data)
+                  Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnhancer.narrate_journal(results: results, phase_data: phase_data)
+                end
                 return unless narrative
 
                 lines << '## Reflection'
@@ -57,8 +192,6 @@ module Legion
                 lines << ''
                 lines << '---'
                 lines << ''
-              rescue StandardError => e
-                log.debug("[dream] journal narrative skipped: #{e.message}")
               end
 
               def section_memory_audit(lines, results, phase_data)
@@ -72,19 +205,19 @@ module Legion
                 lines << "- Unresolved traces found: #{audit[:unresolved_count]}"
                 lines << ''
 
-                unresolved = phase_data[:unresolved_traces] || []
+                unresolved = Array(phase_data[:evidence])
                 return unless unresolved.any?
 
-                lines << '### Unresolved Traces'
+                lines << '### Selected evidence'
                 lines << ''
-                unresolved.first(20).each do |t|
-                  payload = truncate(extract_payload(t[:content_payload]), 120)
+                unresolved.each do |t|
+                  payload = extract_payload(t[:content_payload])
                   lines << "- **#{t[:trace_type]}** (#{t[:trace_id][0..7]}) " \
                            "strength=#{t[:strength]&.round(3)} valence=#{t[:emotional_valence]} " \
                            "intensity=#{t[:emotional_intensity]} confidence=#{t[:confidence]}"
                   lines << "  > #{payload}"
                 end
-                lines << "  _(#{unresolved.size - 20} more...)_" if unresolved.size > 20
+                lines << "- New in this selection: #{phase_data[:new_evidence_count]}"
                 lines << ''
               end
 
@@ -95,7 +228,8 @@ module Legion
                 lines << "- Start trace: #{walk[:start_trace]&.slice(0, 8) || 'none'}"
                 walk_results = phase_data[:walk_results] || []
                 lines << "- Paths found: #{walk_results.size}"
-                walk_results.first(10).each do |wr|
+                limit = Legion::Extensions::Agentic::Imagination.settings[:dream][:context][:trace_limit]
+                walk_results.first(limit).each do |wr|
                   path_str = wr[:path]&.map { |id| id[0..7] }&.join(' -> ')
                   lines << "  - novelty=#{wr[:novelty_score]&.round(3)}: #{path_str}"
                 end
@@ -117,9 +251,10 @@ module Legion
 
                 return unless resolutions.any?
 
-                lines << '### Contradiction Details (first 15)'
+                limit = Legion::Extensions::Agentic::Imagination.settings[:dream][:context][:trace_limit]
+                lines << '### Contradiction Details'
                 lines << ''
-                format_resolutions(lines, resolutions.first(15))
+                format_resolutions(lines, resolutions.first(limit))
                 lines << ''
               end
 
@@ -146,10 +281,10 @@ module Legion
                 agenda_items.group_by { |i| i[:type] }.each do |type, items|
                   lines << "### #{type} (#{items.size})"
                   lines << ''
-                  items.first(10).each do |item|
+                  items.each do |item|
                     lines << "- weight=#{item[:weight]&.round(3)}: #{summarize_content(item[:content])}"
                   end
-                  lines << "  _(#{items.size - 10} more...)_" if items.size > 10
+
                   lines << ''
                 end
               end
@@ -221,10 +356,6 @@ module Legion
                 end
               end
 
-              def truncate(str, max)
-                str.length > max ? "#{str[0..max]}..." : str
-              end
-
               def summarize_content(content)
                 case content
                 when Hash
@@ -238,7 +369,7 @@ module Legion
                                    :section_contradiction_resolution, :section_identity_entropy,
                                    :section_agenda, :section_consolidation, :section_knowledge_promotion,
                                    :section_summary, :format_resolutions, :extract_payload,
-                                   :truncate, :summarize_content
+                                   :summarize_content
             end
           end
         end
