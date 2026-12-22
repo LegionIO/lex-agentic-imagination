@@ -5,6 +5,7 @@
 ## [0.1.16] - 2026-12-21
 
 ### Changed
+- Limit the output reservation for agendas and journal reflections to 32,768 tokens by default. Respect lower host limits and keep the selected input and normal Legion LLM routing intact.
 - Leave decay and tier migration to Memory's actors. Rank by the best possible score before processing full text, and skip new inference when the host is shutting down.
 - Reuse the signature and relevance of repeated public excerpts within one dream selection. Preserve the ranking of individual traces and compatibility with existing journal signatures.
 - Reuse scoped narrations after a verified agent/infra mode change on the same host and Memory partition. Keep compaction checkpoints separate.

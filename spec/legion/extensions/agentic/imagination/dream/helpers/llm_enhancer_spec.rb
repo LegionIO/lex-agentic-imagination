@@ -23,6 +23,47 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnha
     )
   end
 
+  it 'preserves large agenda and journal inputs while bounding only the generated reply' do
+    evidence = 'one ' * 205_000
+    context = { evidence: [{ trace_type: :episodic, content_payload: evidence }], previous_narrations: ['Earlier finding'] }
+    calls = []
+    allow(llm).to receive(:chat) do |message:, caller:, tokens:, **options|
+      expect(options.keys & %i[provider instance model tier]).to be_empty
+      data = Legion::JSON.load(message.lines.last)
+      expect(data[:evidence].first[:evidence]).to eq(evidence)
+      expect(data[:previous_narrations]).to eq(context[:previous_narrations])
+      calls << [caller[:operation], tokens[:max]]
+      response.new({ content: 'ITEM: curious | 0.7 | Verify the finding' })
+    end
+    Legion::Settings.with_overlay(llm: { max_output_tokens: 64_000 }) do
+      described_class.synthesize_agenda(unresolved_traces: [], contradictions: [], walk_results: [], entropy: {}, context: context)
+      described_class.narrate_journal(results: {}, phase_data: context)
+    end
+    expect(calls).to eq([[:synthesize_agenda, 32_768], [:narrate_journal, 32_768]])
+  end
+
+  it 'honors a smaller host limit, live overrides and an unset dream output limit' do
+    calls = []
+    allow(llm).to receive(:chat) do |**options|
+      calls << options.dig(:tokens, :max)
+      response.new({ content: 'A reflection' })
+    end
+    [1024, 8192, nil].each do |limit|
+      settings = { agentic: { imagination: { dream: { context: { max_output_tokens: limit } } } } }
+      Legion::Settings.with_overlay(extensions: settings, llm: { max_output_tokens: 4096 }) do
+        described_class.narrate_journal(results: {}, phase_data: {})
+      end
+    end
+    expect(calls).to eq([1024, 4096, nil])
+  end
+
+  it 'rejects a nonpositive dream output limit before dispatch' do
+    expect(llm).not_to receive(:chat)
+    Legion::Settings.with_overlay(extensions: { agentic: { imagination: { dream: { context: { max_output_tokens: 0 } } } } }) do
+      expect { described_class.narrate_journal(results: {}, phase_data: {}) }.to raise_error(ArgumentError, /max_output_tokens/)
+    end
+  end
+
   it 'keeps weighted suggestions without a prefix or first delimiter and discards unrelated lines' do
     text = <<~AGENDA
       unresolved 0.9 | Check the original evidence.

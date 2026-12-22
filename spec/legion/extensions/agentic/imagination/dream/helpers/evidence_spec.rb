@@ -163,8 +163,9 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidenc
       stub_const('Legion::LLM', llm)
       stub_const('Legion::LLM::LLMError', Class.new(StandardError))
       allow(llm).to receive(:started?).and_return(true)
-      allow(llm).to receive(:chat) do |message:, caller:, system:, tools:, tool_choice:, debate:|
+      allow(llm).to receive(:chat) do |message:, caller:, system:, tools:, tool_choice:, debate:, tokens:|
         expect(system).to include('Earlier narrations')
+        expect(tokens).to eq(max: 32_768)
         expect(tools).to be_empty
         expect(tool_choice).to eq(mode: :none)
         expect(debate).to be(false)

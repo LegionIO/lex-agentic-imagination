@@ -100,8 +100,19 @@ module Legion
 
               # --- Private helpers ---
 
-              def llm_ask(prompt:, operation:, **)
+              def llm_ask(prompt:, operation:, **options)
                 return unless available?
+
+                if %i[synthesize_agenda narrate_journal].include?(operation)
+                  limit = Legion::Extensions::Agentic::Imagination.settings[:dream][:context][:max_output_tokens]
+                  unless limit.nil?
+                    raise ArgumentError, 'invalid dream context max_output_tokens' unless limit.is_a?(Integer) && limit.positive?
+
+                    # Reserve space for the reply without trimming the selected input.
+                    host_limit = Legion::Settings.dig(:llm, :max_output_tokens)
+                    options[:tokens] = { max: [limit, host_limit].compact.min }
+                  end
+                end
 
                 client = "lex-agentic-imagination/#{Legion::Extensions::Agentic::Imagination::VERSION}"
                 caller = {
@@ -112,7 +123,7 @@ module Legion
                 # llm_chat creates a session and cannot pass tool_choice to this one-shot call.
                 response = Legion::LLM.chat( # rubocop:disable Legion/HelperMigration/DirectLlm
                   message: prompt, system: DREAM_SYSTEM_PROMPT, caller: caller, debate: false,
-                  tools: [], tool_choice: { mode: :none }, **
+                  tools: [], tool_choice: { mode: :none }, **options
                 )
                 text = response&.message&.dig(:content)
                 text.strip if text.is_a?(String) && !text.strip.empty?

@@ -4,10 +4,8 @@ source 'https://rubygems.org'
 
 gemspec
 
-# PR checks stage Memory's public trace API and its matching Data models.
-%w[legion-data lex-agentic-memory].each do |name|
-  path = File.expand_path(".ci-dependencies/#{name}", __dir__)
-  gem name, path: path, require: false if File.directory?(path) && File.file?(File.join(path, "#{name}.gemspec"))
-end
+# PR checks stage Memory until its public trace API is released.
+memory_path = File.expand_path('.ci-dependencies/lex-agentic-memory', __dir__)
+gem 'lex-agentic-memory', path: memory_path, require: false if File.file?(File.join(memory_path, 'lex-agentic-memory.gemspec')) && File.directory?(memory_path)
 
 gem 'rubocop-legion'

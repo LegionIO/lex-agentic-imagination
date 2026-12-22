@@ -176,6 +176,11 @@ feeds its own summaries into another compaction. A failed batch remains pending.
 A final group below the minimum waits for another source.
 
 Agenda and journal requests include the full selected text by default.
+The agenda and journal each request at most 32,768 output tokens by default.
+A smaller host limit takes precedence. Set `context.max_output_tokens` to
+`null` to inherit the host allowance. This setting leaves the input intact.
+The router checks the input and reserved output together before ranking
+eligible offerings. Compaction has its own output limit.
 Conflict checks use the same public fields and require both observations.
 Compaction reads the reflection directly, independently of the journal
 excerpt setting. All dream requests use `Legion::LLM.chat`. Legion LLM
@@ -196,6 +201,7 @@ takes effect at actor startup.
     "trace_bytes": null,
     "history_bytes": null,
     "prompt_bytes": null,
+    "max_output_tokens": 32768,
     "half_life_seconds": 86400,
     "weights": { "relevance": 0.45, "recency": 0.25, "novelty": 0.30 }
   },
