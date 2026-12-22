@@ -95,6 +95,19 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidenc
     expect(result[:previous_narrations]).to eq(history.last(12).map { |row| row[:narrative] })
   end
 
+  it 'keeps the most recent distinct narrations in time order without dropping any evidence signatures' do
+    text = '¿Qué cambió?'
+    previous = ['Older note.', text, '結果を照合する。', text, text, nil].each_with_index.map do |note, index|
+      { signatures: [Digest::SHA256.hexdigest("input #{index}")], narrative: note }
+    end
+    rows = previous.each_index.map { |index| trace(id: index, content: "input #{index}") }
+    with_policy(history_limit: 2) do
+      chosen = choose(rows: rows, previous: previous)
+      expect(chosen[:previous_narrations]).to eq(['結果を照合する。', text])
+      expect(chosen[:new_evidence_count]).to eq(0)
+    end
+  end
+
   it 'counts escaped UTF-8 JSON and records only the observations and cues admitted to both requests' do
     note = "日本語 \"result\"\nnext\\check"
     rows = [trace(id: 1, content: note), trace(id: 2, content: 'another outcome' * 3, age: 30)]
@@ -279,6 +292,72 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidenc
         expect(data[:previous_narrations]).to eq([past])
         expect(Legion::JSON.dump(data).bytesize).to be > 12_288
       end
+    end
+
+    it 'records a repeated reflection once, keeps both observations and compacts without another agenda' do
+      earlier = '¿Qué lector falló?'
+      summary = 'CHECK | Comparar las fechas.'
+      fresh = 'La fecha del archivo cambió.'
+      replies = ['ITEM: curious | 0.6 | Revisar el lector.', earlier, 'ITEM: curious | 0.7 | Revisar la fecha.', earlier,
+                 summary, 'ITEM: curious | 0.8 | Examinar el archivo.', fresh]
+      allow(llm).to receive(:chat) do |message:, caller:, **|
+        prompts << [caller[:operation], Legion::JSON.load(message.lines.last)]
+        result.new({ content: replies.shift })
+      end
+      scope = journal.scope(partition: store.partition_id)
+      observations = ['El lector anterior falló.', 'El lector nuevo también falló.']
+      observations.each do |observation|
+        seed(payload: observation)
+        expect(fresh_client.execute_dream_cycle[:status]).to eq(:completed)
+      end
+      history = journal.recent(scope: scope)
+      expect(history.map { |entry| entry[:narrative] }).to eq([earlier, nil])
+      expect(history.flat_map { |entry| entry[:signatures] }.uniq.size).to eq(2)
+      notice = File.read(Dir.glob(File.join(@directory, 'dream-*.md')).max)
+      expect(notice).to include('repeated a recent reflection', observations.last)
+      expect(notice).not_to include(earlier)
+
+      seed(payload: observations.last)
+      count = store.all_traces.size
+      expect(fresh_client.execute_dream_cycle.dig(:phases, :compaction)).to eq(status: :compacted, batches: 1, inputs: 3, summaries: 1)
+      expect(fresh_client.execute_dream_cycle[:status]).to eq(:current)
+      expect(store.all_traces.size).to eq(count)
+      expect(prompts.last.last).to contain_exactly(earlier, 'Revisar el lector.', 'Revisar la fecha.')
+
+      seed(payload: 'El archivo tiene otra fecha.')
+      expect(fresh_client.execute_dream_cycle[:status]).to eq(:completed)
+      expect(prompts.map(&:first)).to eq((%i[synthesize_agenda narrate_journal] * 2) + %i[compact_dreams synthesize_agenda narrate_journal])
+      expect(prompts.last(2).map(&:last)).to all(include(previous_narrations: [earlier], previous_summaries: [summary]))
+      expect(journal.recent(scope: scope).last[:narrative]).to eq(fresh)
+    end
+
+    it 'compares omitted complete reflections locally and never includes their signatures in either prompt' do
+      scope = journal.scope(partition: store.partition_id)
+      earlier = '¿Qué lector falló? ' * 200
+      journal.write_entry(results: {}, phase_data: { journal_scope: scope, journal_narrative: earlier.strip })
+      seed(payload: 'New observation')
+      allow(llm).to receive(:chat) do |message:, caller:, **|
+        prompts << [caller[:operation], Legion::JSON.load(message.lines.last)]
+        result.new({ content: caller[:operation] == :synthesize_agenda ? 'ITEM: curious | 0.6 | Check the reader.' : earlier })
+      end
+      with_policy(prompt_bytes: 240) { expect(fresh_client.execute_dream_cycle[:status]).to eq(:completed) }
+      expect(prompts.map(&:first)).to eq(%i[synthesize_agenda narrate_journal])
+      expect(Legion::JSON.dump(prompts)).not_to include('previous_narrations', 'narration_signatures', Digest::SHA256.hexdigest(earlier.strip))
+      expect(journal.recent(scope: scope).map { |entry| entry[:narrative] }).to eq([earlier.strip, nil])
+    end
+
+    it 'keeps a new reflection that matches only a clipped prefix or another partition' do
+      scope = journal.scope(partition: store.partition_id)
+      other = journal.scope(partition: 'other')
+      prefix = '結果を照合する。'
+      journal.write_entry(results: {}, phase_data: { journal_scope: scope, journal_narrative: "#{prefix}日付も調べる。" })
+      journal.write_entry(results: {}, phase_data: { journal_scope: other, journal_narrative: prefix })
+      seed(payload: '新しい結果。')
+      enhancer = Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnhancer
+      allow(enhancer).to receive(:narrate_journal).and_return(prefix)
+      with_policy(history_bytes: prefix.bytesize) { expect(fresh_client.execute_dream_cycle[:status]).to eq(:completed) }
+      expect(prompts.first.last[:previous_narrations]).to eq([prefix])
+      expect(journal.recent(scope: scope).last[:narrative]).to eq(prefix)
     end
 
     it 'uses distinct summaries from older files in both prompts without rewriting the originals' do

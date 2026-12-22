@@ -154,6 +154,15 @@ work cues such as objectives, constraints and outcomes. The model receives the
 same sample in agenda formation and narration. The narration also receives this
 cycle's proposed checks. An agenda item never clears an unresolved source.
 
+Within the recent journal window, the actor keeps the latest occurrence of
+each distinct reflection and presents them in chronological order. It
+compares a new reply with complete reflections from the same scope, even
+when the prompt budget left one out. A clipped excerpt cannot establish an
+exact match. If the model repeats a reflection, the journal records a short
+notice alongside the new evidence. The notice stays out of future prompts
+and compaction. The actor keeps the evidence signatures and makes no extra
+model request.
+
 The Memory actors own decay and tier migration. A dream reads the current
 store and marks new consolidation candidates. It ranks candidates by the best
 possible score before processing their full text. This lets it stop once the

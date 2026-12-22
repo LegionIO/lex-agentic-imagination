@@ -36,10 +36,11 @@ module Legion
                   cues = terms(text: normalize(text: interests.join(' ')))
                   open_ids = unresolved.to_set { |trace| trace[:trace_id] }
                   chosen, oversized = select_records(traces: traces, open_ids: open_ids, cues: cues, seen: seen, config: config, now: now)
-                  narratives = history.last(config[:history_limit]).filter_map { |entry| entry[:narrative] }
+                  narratives, signatures = narration_context(history: history, limit: config[:history_limit])
                   groups = { evidence: chosen, partner_context: interests, previous_narrations: narratives }
                   packed = pack(groups: groups, budget: config[:prompt_bytes], lock_evidence: false) { |row| row[:bytes] }
                   selection = admitted_selection(packed: packed || {}, open_ids: open_ids, seen: seen)
+                  selection[:narration_signatures] = signatures
                   if selection[:new_evidence_count].zero?
                     unseen = oversized || chosen.any? { |row| !seen.key?(row[:signature]) } ||
                              (interests - selection[:partner_context]).any? { |text| !seen.key?(Digest::SHA256.hexdigest(normalize(text: text))) }
@@ -126,6 +127,18 @@ module Legion
                 end
 
                 private
+
+                # Keep the newest copy of each reflection independently of the
+                # evidence window. Only complete text can prove an exact repeat,
+                # even when the prompt budget later omits it.
+                def narration_context(history:, limit:)
+                  recent = history.reverse_each.lazy.select { |entry| entry[:narrative] }
+                                  .uniq { |entry| entry[:narrative] }.first(limit).reverse
+                  signatures = recent.filter_map do |entry|
+                    Digest::SHA256.hexdigest(entry[:narrative]) unless entry[:excerpt]
+                  end
+                  [recent.map { |entry| entry[:narrative] }, signatures]
+                end
 
                 def admitted_selection(packed:, open_ids:, seen:)
                   admitted = Array(packed[:evidence])

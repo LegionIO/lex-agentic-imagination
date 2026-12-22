@@ -130,13 +130,16 @@ module Legion
                   # Reflections can contain Markdown rules of their own.
                   separator = "\n\n---\n\n## Phase 1: Memory Audit"
                   reflection = file.gets(separator, narrative_bytes && (narrative_bytes + separator.bytesize))
-                  next unless reflection && (reflection.end_with?(separator) || (narrative_bytes && reflection.bytesize >= narrative_bytes))
+                  complete = reflection&.end_with?(separator)
+                  next unless complete || (reflection && narrative_bytes && reflection.bytesize >= narrative_bytes)
 
                   reflection = reflection.delete_suffix(separator)
                   text = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.clip(
                     text: reflection.force_encoding('UTF-8').scrub(''), limit: narrative_bytes
                   )
-                  { signatures: signatures, narrative: text.empty? ? nil : text }
+                  entry = { signatures: signatures, narrative: text.empty? ? nil : text }
+                  entry[:excerpt] = true if !complete || (narrative_bytes && reflection.bytesize > narrative_bytes)
+                  entry
                 end
               end
               private_class_method :read_entry
@@ -186,9 +189,12 @@ module Legion
                 end
                 return unless narrative
 
-                lines << '## Reflection'
+                # Only a Reflection section is eligible for future prompts and
+                # compaction. A repeat still commits this cycle's evidence.
+                repeated = phase_data[:narration_signatures]&.include?(Digest::SHA256.hexdigest(narrative))
+                lines << (repeated ? '## Journal note' : '## Reflection')
                 lines << ''
-                lines << narrative
+                lines << (repeated ? 'The model repeated a recent reflection.' : narrative)
                 lines << ''
                 lines << '---'
                 lines << ''
