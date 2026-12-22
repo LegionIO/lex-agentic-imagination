@@ -75,6 +75,17 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidenc
     expect(choose(rows: rows)).to include(unresolved_traces: [], partner_context: [], signatures: [])
   end
 
+  it 'uses the same public fields for callers that project an observation directly' do
+    raw = trace(id: 1, content: { 'goal' => 'verify', 'internal' => 'hidden' })
+    expect(described_class.observation(trace: raw)).to eq(kind: :episodic, evidence: 'goal: verify')
+    expect(described_class.observation(trace: raw.merge(domain_tags: ['OWNER:other']))).to be_nil
+    expect(described_class.observation(trace: raw.merge(trace_type: 'identity'))).to be_nil
+    expect(described_class.observation(trace: raw.merge(storage_tier: 'erased'))).to be_nil
+    expect(described_class.observation(trace: raw.merge(content_payload: { 'goal' => 'verify', 'token' => 'hidden' }))).to be_nil
+    expect(described_class.observation(trace: raw.merge(content_payload: ['unstructured']))).to be_nil
+    expect(described_class.observation(trace: nil)).to be_nil
+  end
+
   it 'retains distinct outcomes after a shared long prefix and includes the last twelve scoped narrations' do
     prefix = '日本語の観測 ' * 700
     rows = Array.new(70) { |i| trace(id: i, content: "#{prefix}outcome #{i}", age: i) }
@@ -82,6 +93,81 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidenc
     result = choose(rows: rows, previous: history)
     expect(result[:evidence].map { |row| row[:content_payload] }).to eq(rows.first(64).map { |row| row[:content_payload] })
     expect(result[:previous_narrations]).to eq(history.last(12).map { |row| row[:narrative] })
+  end
+
+  it 'counts escaped UTF-8 JSON and records only the observations and cues admitted to both requests' do
+    note = "日本語 \"result\"\nnext\\check"
+    rows = [trace(id: 1, content: note), trace(id: 2, content: 'another outcome' * 3, age: 30)]
+    cues = [trace(id: 3, content: { goal: 'next' }, trace_type: :semantic),
+            trace(id: 4, content: { goal: 'another goal' * 3 }, trace_type: :semantic, age: 30)]
+    history = %w[earliest prior latest].map { |text| { signatures: [], narrative: text } }
+    expected = { evidence: [{ kind: :episodic, evidence: note }], partner_context: ['goal: next'], previous_narrations: %w[prior latest] }
+    budget = Legion::JSON.dump(expected).bytesize
+    with_policy(prompt_bytes: budget) do
+      selection = choose(rows: rows, context: cues, previous: history)
+      expect(selection[:evidence].map { |row| row[:content_payload] }).to eq([note])
+      expect(selection[:unresolved_traces]).to eq(selection[:evidence])
+      expect(selection[:partner_context]).to eq(expected[:partner_context])
+      expect(selection[:previous_narrations]).to eq(expected[:previous_narrations])
+      expect(selection[:signatures]).to eq([Digest::SHA256.hexdigest(note.tr("\n", ' ')), Digest::SHA256.hexdigest('goal: next')])
+      expect(selection[:new_evidence_count]).to eq(2)
+    end
+    with_policy(prompt_bytes: budget - 1) do
+      expect(choose(rows: rows, context: cues, previous: history)[:previous_narrations]).to eq(['latest'])
+    end
+  end
+
+  it 'keeps oversized observations out of the ranking floor and allows an explicit unlimited budget' do
+    large = trace(id: 1, content: '読' * 1000)
+    small = trace(id: 2, content: 'intact', age: 100)
+    budget = Legion::JSON.dump({ evidence: [{ kind: :episodic, evidence: 'intact' }] }).bytesize
+    with_policy(prompt_bytes: budget, trace_limit: 1) do
+      chosen = choose(rows: [large, small])
+      expect(chosen[:evidence].map { |row| row[:trace_id] }).to eq(['2'])
+      expect(chosen[:signatures]).to eq([Digest::SHA256.hexdigest('intact')])
+      expect(chosen).not_to have_key(:prompt_too_small)
+    end
+    with_policy(prompt_bytes: nil) do
+      expect(choose(rows: [large, small])[:evidence].map { |row| row[:content_payload] }).to eq([large[:content_payload], 'intact'])
+    end
+  end
+
+  it 'finishes a partially admitted set without filling the next request with already reviewed rows' do
+    rows = Array.new(5) { |i| trace(id: i, content: "observation #{i} " + ('界' * 60), age: i) }
+    with_policy(prompt_bytes: 800) do
+      first = choose(rows: rows)
+      expect(first[:evidence].size).to eq(3)
+      previous = [{ signatures: first[:signatures], narrative: 'Previous open check' }]
+      second = choose(rows: rows, previous: previous)
+      expect(second[:previous_narrations]).to eq(['Previous open check'])
+      expect(second[:evidence].map { |row| row[:trace_id] }).to eq(%w[3 4])
+      expect(second[:signatures] & first[:signatures]).to be_empty
+      expect(second[:new_evidence_count]).to eq(2)
+    end
+  end
+
+  it 'distinguishes a blocked new observation from an empty, private or already reviewed selection' do
+    row = trace(id: 1, content: 'pending')
+    private_row = trace(id: 2, content: { goal: 'hidden', owner_id: 'someone' })
+    with_policy(prompt_bytes: 2) do
+      expect(choose(rows: [row])).to include(prompt_too_small: true, signatures: [], unresolved_traces: [], new_evidence_count: 0)
+      expect(choose(rows: [private_row])).not_to have_key(:prompt_too_small)
+      expect(choose(rows: [])).not_to have_key(:prompt_too_small)
+      expect(choose(rows: [row], previous: [{ signatures: [Digest::SHA256.hexdigest('pending')] }])).not_to have_key(:prompt_too_small)
+    end
+    with_policy(prompt_bytes: 1) { expect(choose(rows: [])).to include(prompt_too_small: true) }
+  end
+
+  it 'reserves the selected sample before sharing remaining room between proposals and earlier dreams' do
+    evidence = %w[first second].map { |text| { kind: :episodic, evidence: text } }
+    base = { evidence: evidence, partner_context: ['goal: retained'] }
+    proposal = { type: :curious, proposal: { description: 'repeat the check' } }
+    expected = base.merge(proposed_checks: [proposal], previous_narrations: ['latest'])
+    groups = base.merge(proposed_checks: [proposal, proposal], previous_narrations: %w[older latest])
+    expect(described_class.pack(groups: groups, budget: Legion::JSON.dump(expected).bytesize)).to eq(expected)
+    expect(groups[:previous_narrations]).to eq(%w[older latest])
+    expect(described_class.pack(groups: groups, budget: nil)).to eq(groups)
+    expect(described_class.pack(groups: groups, budget: 1)).to be_nil
   end
 
   it 'does not normalize thousands of observations that cannot beat the current winners' do
@@ -163,7 +249,8 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidenc
       stub_const('Legion::LLM', llm)
       stub_const('Legion::LLM::LLMError', Class.new(StandardError))
       allow(llm).to receive(:started?).and_return(true)
-      allow(llm).to receive(:chat) do |message:, caller:, system:, tools:, tool_choice:, debate:, tokens:|
+      allow(llm).to receive(:chat) do |message:, caller:, system:, tools:, tool_choice:, debate:, tokens:, **options|
+        expect(options.slice(:provider, :instance, :model, :tier).compact).to be_empty
         expect(system).to include('Earlier narrations')
         expect(tokens).to eq(max: 32_768)
         expect(tools).to be_empty
@@ -194,6 +281,24 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidenc
       end
     end
 
+    it 'delivers all 64 observations intact across fresh clients when their combined JSON exceeds the budget' do
+      content = "界\"\n" * 4000
+      notes = Array.new(64) { |i| "record #{i} #{content}end #{i}" }
+      notes.each { |note| seed(payload: note) }
+      with_policy(trace_limit: 64, history_limit: 12) do
+        3.times { expect(fresh_client.execute_dream_cycle).to include(success: true, status: :completed) }
+      end
+
+      expect(prompts.map(&:first)).to eq(%i[synthesize_agenda narrate_journal] * 3)
+      batches = prompts.each_slice(2).map do |(_, agenda), (_, journal_data)|
+        expect(agenda[:evidence]).to eq(journal_data[:evidence])
+        expect([agenda, journal_data].map { |data| Legion::JSON.dump(data).bytesize }).to all(be <= 860_000)
+        agenda[:evidence].map { |row| Digest::SHA256.hexdigest(row.fetch(:evidence)) }
+      end
+      expect(batches.map(&:size)).to eq([30, 30, 4])
+      expect(batches.flatten).to match_array(notes.map { |note| Digest::SHA256.hexdigest(note) })
+    end
+
     it 'honors a configured JSON ceiling without splitting an observation or reversing prior dreams' do
       enhancer = Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnhancer
       evidence = [{ content_payload: '日' * 200 }, { content_payload: 'read "two"' }]
@@ -203,14 +308,13 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidenc
       expect(Legion::JSON.dump(prompts.last.last).bytesize).to be <= 160
     end
 
-    it 'defers an unserved agenda without committing traces or marking the selection as reviewed' do
+    it 'propagates an unserved agenda without committing traces or marking the selection as reviewed' do
       seed(payload: 'Review the whole migration report')
       error = Legion::LLM::LLMError.new('no offering can admit this request')
-      enhancer = Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnhancer
-      allow(enhancer).to receive(:handle_exception)
       allow(llm).to receive(:chat).and_raise(error)
-      2.times { expect(fresh_client.execute_dream_cycle[:status]).to eq(:deferred) }
-      expect(enhancer).to have_received(:handle_exception).with(error, level: :warn, operation: :synthesize_agenda).twice
+      2.times do
+        expect { fresh_client.execute_dream_cycle }.to(raise_error { |raised| expect(raised).to equal(error) })
+      end
       expect(llm).to have_received(:chat).twice
       expect(store.all_traces.size).to eq(1)
       expect(Dir.children(@directory)).to be_empty
@@ -221,6 +325,39 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidenc
       fresh_client.execute_dream_cycle
       expect(prompts.map(&:first)).to eq(%i[synthesize_agenda narrate_journal])
       expect(prompts.last.last[:evidence].first[:evidence]).to eq('Review the whole migration report')
+    end
+
+    it 'leaves the original agenda and journal alone on a rejected narration and commits once on retry' do
+      seed(payload: 'Check the response contract')
+      client = fresh_client
+      client.dream_store.add_agenda_item(type: :curious, content: { topic: 'prior question' }, weight: 0.8)
+      prior = client.dream_store.agenda.dup
+      failure = Timeout::Error.new('journal timed out')
+      attempts = 0
+      allow(llm).to receive(:chat) do |caller:, **|
+        attempts += 1
+        raise failure if attempts == 2
+
+        text = caller[:operation] == :synthesize_agenda ? 'ITEM: curious | 0.6 | Check the result' : 'The check is still pending.'
+        result.new({ content: text })
+      end
+      expect { client.execute_dream_cycle }.to(raise_error { |raised| expect(raised).to equal(failure) })
+      expect(client.dream_store.agenda).to eq(prior)
+      expect(store.count).to eq(1)
+      expect(Dir.children(@directory)).to be_empty
+      expect(client.execute_dream_cycle).to include(success: true, status: :completed)
+      expect(store.count).to eq(3)
+      expect(client.dream_store.agenda).to be_empty
+      expect(Dir.glob(File.join(@directory, 'dream-*.md')).length).to eq(1)
+      expect(attempts).to eq(4)
+    end
+
+    it 'does not turn an empty journal response into reviewed evidence' do
+      seed(payload: 'Confirm the failing step')
+      allow(llm).to receive(:chat).and_return(result.new({ content: 'ITEM: curious | 0.5 | Find the step' }), result.new({ content: '' }))
+      expect(fresh_client.execute_dream_cycle).to include(success: false, status: :deferred, reason: :empty_journal)
+      expect(store.count).to eq(1)
+      expect(Dir.children(@directory)).to be_empty
     end
 
     it 'can finish a mechanical agenda offline without writing the same traces on each cycle' do

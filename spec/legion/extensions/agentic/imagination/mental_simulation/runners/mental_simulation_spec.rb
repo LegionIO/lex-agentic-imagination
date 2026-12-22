@@ -37,6 +37,34 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::MentalSimulation::Runne
       result = client.create_mental_simulation(label: 'my plan', domain: :app)
       expect(result[:state]).to eq(:pending)
     end
+
+    it 'rejects the 101st simulation and keeps all 100 pending simulations' do
+      ids = Array.new(100) { |i| client.create_mental_simulation(label: "plan #{i}", domain: :app).fetch(:simulation_id) }
+
+      expect(client.create_mental_simulation(label: 'overflow', domain: :app)).to eq(success: false, error: :max_simulations_reached, max: 100)
+      expect(client.mental_simulation_stats[:total_simulations]).to eq(100)
+      expect(ids.map { |id| client.assess_mental_simulation(simulation_id: id)[:state] }).to all(eq(:pending))
+    end
+
+    it 'grants the final slot to only one caller sharing a hosted runner' do
+      host = Object.new.extend(described_class)
+      start = Queue.new
+      workers = Array.new(8) do |index|
+        Thread.new do
+          start.pop
+          Legion::Settings.with_overlay(extensions: { agentic: { imagination: { mental_simulation: { max_simulations: 1 } } } }) do
+            host.create_mental_simulation(label: "plan #{index}", domain: :app)
+          end
+        end
+      end
+      workers.size.times { start << true }
+      results = workers.map(&:value)
+      accepted, denied = results.partition { |result| result.key?(:simulation_id) }
+
+      expect(accepted.size).to eq(1)
+      expect(denied).to all(eq(success: false, error: :max_simulations_reached, max: 1))
+      expect(host.assess_mental_simulation(simulation_id: accepted.first[:simulation_id])).to include(state: :pending)
+    end
   end
 
   describe '#add_simulation_step' do

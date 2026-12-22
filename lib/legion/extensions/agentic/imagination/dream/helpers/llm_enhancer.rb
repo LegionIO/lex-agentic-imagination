@@ -1,9 +1,9 @@
 # frozen_string_literal: true
 
-require 'timeout'
 require 'legion/json'
 require 'legion/json/helper'
 require 'legion/logging/helper'
+require 'legion/llm'
 require 'legion/extensions/agentic/imagination/version'
 require 'legion/extensions/agentic/imagination/settings'
 require 'legion/extensions/agentic/imagination/dream/helpers/constants'
@@ -18,6 +18,7 @@ module Legion
             module LlmEnhancer
               extend Legion::Logging::Helper
               extend Legion::JSON::Helper
+              extend Legion::LLM::Helper
 
               DREAM_SYSTEM_PROMPT = <<~PROMPT
                 You are the internal dream processor for an autonomous AI agent built on LegionIO.
@@ -33,18 +34,20 @@ module Legion
               def available?(**)
                 return false if Legion::Settings[:client][:shutting_down]
 
-                # The optional LLM helper can define the namespace before the facade loads.
-                !!(defined?(Legion::LLM.started?) && Legion::LLM.started?)
+                llm_connected?
               end
 
               # Resolve a contradiction between two traces using LLM reasoning.
               # Returns { resolution:, winner_id:, loser_id:, reasoning: } or
               #         { resolution: :unresolvable, trace_ids:, reasoning: }
               def resolve_contradiction(trace_a:, trace_b:, strategy:, **)
+                return unless available?
+
                 prompt = build_contradiction_prompt(trace_a: trace_a, trace_b: trace_b, strategy: strategy)
                 return unless prompt
 
-                text = llm_ask(prompt: prompt, operation: :resolve_contradiction)
+                response = llm_chat(message: prompt, **request_options(operation: :resolve_contradiction))
+                text = response_text(response: response)
                 parse_contradiction_response(text, trace_a, trace_b) if text
               end
 
@@ -54,10 +57,12 @@ module Legion
               def synthesize_agenda(unresolved_traces:, contradictions:, walk_results:, entropy:, context: {},
                                     limit: Legion::Extensions::Agentic::Imagination.settings[:dream][:agenda_max_items], **)
                 return unless limit.positive?
+                return :deferred unless available?
 
                 inputs = { unresolved_traces: unresolved_traces, contradictions: contradictions, walk_results: walk_results, entropy: entropy }
                 prompt = build_agenda_prompt(inputs: inputs.merge(context), limit: limit)
-                text = llm_ask(prompt: prompt, operation: :synthesize_agenda)
+                response = llm_chat(message: prompt, **request_options(operation: :synthesize_agenda))
+                text = response_text(response: response)
                 return :deferred unless text
 
                 parse_agenda_response(text, limit: limit)
@@ -66,17 +71,22 @@ module Legion
               # Generate a narrative summary of the dream cycle for the journal.
               # Returns a markdown string.
               def narrate_journal(results:, phase_data:, **)
-                prompt = build_journal_prompt(results, phase_data)
+                return unless available?
 
-                llm_ask(prompt: prompt, operation: :narrate_journal)
+                prompt = build_journal_prompt(results, phase_data)
+                response = llm_chat(message: prompt, **request_options(operation: :narrate_journal))
+                response_text(response: response)
               end
 
               def compact(sources:, limits:, **)
+                return unless available?
+
                 prompt = compaction_prompt(sources: sources, limits: limits)
                 return if limits[:prompt_bytes] && prompt.bytesize > limits[:prompt_bytes]
 
-                options = limits[:max_output_tokens] ? { tokens: { max: limits[:max_output_tokens] } } : {}
-                text = llm_ask(prompt: prompt, operation: :compact_dreams, **options)
+                options = request_options(operation: :compact_dreams)
+                options[:tokens] = { max: limits[:max_output_tokens] } if limits[:max_output_tokens]
+                text = response_text(response: llm_chat(message: prompt, **options))
                 return unless text
 
                 lines = text.lines.map(&:strip).reject(&:empty?).uniq
@@ -100,9 +110,8 @@ module Legion
 
               # --- Private helpers ---
 
-              def llm_ask(prompt:, operation:, **options)
-                return unless available?
-
+              def request_options(operation:)
+                options = { system: DREAM_SYSTEM_PROMPT, debate: false, tools: [], tool_choice: { mode: :none } }
                 if %i[synthesize_agenda narrate_journal].include?(operation)
                   limit = Legion::Extensions::Agentic::Imagination.settings[:dream][:context][:max_output_tokens]
                   unless limit.nil?
@@ -115,23 +124,20 @@ module Legion
                 end
 
                 client = "lex-agentic-imagination/#{Legion::Extensions::Agentic::Imagination::VERSION}"
-                caller = {
+                options[:caller] = {
                   extension: 'lex-agentic-imagination', mode: :dream, operation: operation,
                   class: name, client: client, user_agent: client,
                   requested_by: { type: :service, identity: 'gaia:mind', credential: :internal }
                 }
-                # llm_chat creates a session and cannot pass tool_choice to this one-shot call.
-                response = Legion::LLM.chat( # rubocop:disable Legion/HelperMigration/DirectLlm
-                  message: prompt, system: DREAM_SYSTEM_PROMPT, caller: caller, debate: false,
-                  tools: [], tool_choice: { mode: :none }, **options
-                )
+                options
+              end
+              private_class_method :request_options
+
+              def response_text(response:)
                 text = response&.message&.dig(:content)
                 text.strip if text.is_a?(String) && !text.strip.empty?
-              rescue IOError, SystemCallError, Timeout::Error, Legion::LLM::LLMError => e
-                handle_exception(e, level: :warn, operation: operation)
-                nil
               end
-              private_class_method :llm_ask
+              private_class_method :response_text
 
               def build_contradiction_prompt(trace_a:, trace_b:, strategy:, **)
                 limits = Legion::Extensions::Agentic::Imagination.settings[:dream][:context]
@@ -241,8 +247,8 @@ module Legion
 
               def prompt_data(data:)
                 policy = Legion::Extensions::Agentic::Imagination.settings[:dream][:context]
-                observations = Array(data.fetch(:evidence, data[:unresolved_traces])).map do |trace|
-                  { kind: trace[:trace_type], evidence: trace[:content_payload] }
+                observations = Array(data.fetch(:evidence, data[:unresolved_traces])).filter_map do |trace|
+                  Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.observation(trace: trace)
                 end
                 proposals = Array(data[:agenda_snapshot]).map do |row|
                   { type: row[:type], proposal: row[:content].slice(:description, :gap_name, :question, :topic) }
@@ -256,31 +262,12 @@ module Legion
                   previous_summaries:  Array(data[:compactions]),
                   conflicts:           conflicts
                 }
-                pack(groups: groups, budget: policy[:prompt_bytes])
+                packed = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.pack(groups: groups, budget: policy[:prompt_bytes])
+                raise ArgumentError, 'dream.context.prompt_bytes cannot fit the request' unless packed
+
+                json_dump(packed)
               end
               private_class_method :prompt_data
-
-              # Reserve a turn for each category before a second item can use
-              # the remaining budget. Never cut a JSON string in the middle.
-              def pack(groups:, budget:, **)
-                return json_dump(groups.reject { |_key, rows| rows.empty? }) if budget.nil?
-
-                groups[:previous_narrations] = groups[:previous_narrations].reverse
-                result = {}
-                groups.values.map(&:size).max.times do |i|
-                  groups.each do |key, rows|
-                    next unless rows[i]
-
-                    values = result[key] ||= []
-                    values << rows[i]
-                    values.pop if json_dump(result).bytesize > budget
-                    result.delete(key) if values.empty?
-                  end
-                end
-                result[:previous_narrations]&.reverse!
-                json_dump(result)
-              end
-              private_class_method :pack
             end
           end
         end

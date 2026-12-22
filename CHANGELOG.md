@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+## [0.1.17] - 2026-12-21
+
+### Fixed
+- Dispatch scheduled dreams through the job engine with task tracking and no downstream relationship checks. Propagate the original inference, journal and compaction errors to the runner.
+- Prepare the requested journal reflection before writing agenda traces. Keep unacknowledged items eligible for retry, use the selected Memory partition, and record committed evidence even when shutdown interrupts a later phase.
+- Defer overlapping cycles and resume unacknowledged SQLite flushes on the same client or hosted runner. Recover the original trace IDs and evidence signatures in process. Discard the receipt when the scope changes or a trace is forgotten.
+- Fit whole observations and cues into 860,000 bytes of JSON by default. Record signatures only for admitted data. With novelty enabled, leave reviewed observations out of the next fresh batch.
+- Skip empty reflections when counting a compaction batch. Keep the checkpoint before a failed read and report oversized pending notes even when the final group is small.
+- Enforce the configured simulation limit across concurrent requests. Preserve pending and running simulations when no slot is available.
+
+### Dependencies
+- Require `legion-llm` 0.16.61 or later for the native `Legion::LLM::Helper#llm_chat` interface. The host selects the model and provider for every dream request.
+- Dream cycles require `lex-agentic-memory` 0.2.5 or later to detect a lost local connection during a flush.
+
 ## [0.1.16] - 2026-12-21
 
 ### Changed

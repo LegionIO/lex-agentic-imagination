@@ -10,13 +10,12 @@ module Legion
         module Dream
           module Actor
             class DreamCycle < Legion::Extensions::Actors::Every
-              # This local cycle owns memory consolidation and its journal.
-              use_runner false
+              generate_task true
               check_subtask false
 
               def time(**) = Legion::Extensions::Agentic::Imagination.settings[:dream][:cycle_interval]
 
-              def runner_function = 'execute_dream_cycle'
+              def function = :execute_dream_cycle
             end
           end
         end

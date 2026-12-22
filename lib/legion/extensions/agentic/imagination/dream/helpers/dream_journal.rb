@@ -42,6 +42,9 @@ module Legion
                 names = Dir.each_child(directory).lazy.grep(pattern).max([limits[:history_limit], limits[:selection_window]].max)
                 names.reverse.filter_map do |name|
                   read_entry(path: File.join(directory, name), narrative_bytes: limits[:history_bytes])
+                rescue IOError, SystemCallError => e
+                  handle_exception(e, level: :warn, operation: :read_dream_entry)
+                  nil
                 end
               rescue IOError, SystemCallError => e
                 handle_exception(e, level: :warn, operation: :read_dream_history)
@@ -69,38 +72,58 @@ module Legion
 
               def pending(scope:, cursor:, limit:, **)
                 dream = Legion::Extensions::Agentic::Imagination.settings[:dream]
-                return [] unless dream[:journal_enabled] && dream[:context][:history_limit].positive?
+                return [] unless limit.positive? && dream[:journal_enabled] && dream[:context][:history_limit].positive?
 
                 directory = File.expand_path(dream[:journal_directory])
                 return [] unless File.directory?(directory)
 
-                pattern = /\Adream-(\d{4})-(\d\d)-(\d\d)_(\d{6})_(\d{6})\d{3}-#{Regexp.escape(scope)}\.md\z/
-                names = Dir.each_child(directory).lazy.filter_map do |name|
-                  match = pattern.match(name)
-                  next unless match
-
-                  key = "#{match[1]}#{match[2]}#{match[3]}_#{match[4]}_#{match[5]}-#{Digest::SHA256.hexdigest(name)}"
-                  [key, name] unless cursor && key <= cursor
-                end.min_by(limit, &:first)
-                names.filter_map do |key, name|
+                # Count usable reflections. A failed read must stop compaction
+                # before a later file can advance the checkpoint past it.
+                entries = pending_entries(directory: directory, scope: scope, cursor: cursor)
+                entries.take_while { !Legion::Settings[:client][:shutting_down] }.filter_map do |key, name|
                   record = read_entry(path: File.join(directory, name), narrative_bytes: dream[:compaction][:source_bytes])
                   [key, record[:narrative]] if record && record[:narrative]
+                end.first(limit)
+              end
+
+              # Fixed-width filenames sort chronologically. Only names within
+              # the same microsecond need the digest tie-breaker used by cursors.
+              def pending_entries(directory:, scope:, cursor:)
+                pattern = /\Adream-(\d{4}-\d\d-\d\d_\d{6}_\d{6})\d{3}-#{Regexp.escape(scope)}\.md\z/
+                lower = cursor&.sub(/\A(\d{4})(\d\d)(\d\d)_(\d{6})_(\d{6})-.+\z/, 'dream-\1-\2-\3_\4_\5')
+                names = Dir.each_child(directory).select { |name| (!lower || name >= lower) && name.valid_encoding? && pattern.match?(name) }
+                names.sort!.lazy.chunk { |name| name[pattern, 1] }.flat_map do |stamp, group|
+                  time = stamp.delete('-')
+                  group.filter_map do |name|
+                    key = "#{time}-#{Digest::SHA256.hexdigest(name)}"
+                    [key, name] unless cursor && key <= cursor
+                  end.sort_by!(&:first)
                 end
               end
+              private_class_method :pending_entries
+
+              # The writer may have selected more traces under an earlier policy.
+              def read_signatures(file:)
+                return unless file.gets(96)&.start_with?('# Dream Cycle')
+
+                header = file.gets
+                return unless header&.valid_encoding?
+
+                match = header.match(/\A<!-- Evidence: ([a-f0-9,]*) -->\n\z/)
+                return unless match
+
+                signatures = match[1].split(',', -1)
+                signatures if signatures.all? { |signature| signature.size == 64 }
+              end
+              private_class_method :read_signatures
 
               def read_entry(path:, narrative_bytes:, **)
                 return unless File.lstat(path).file?
 
                 File.open(path, File::RDONLY | File::NOFOLLOW) do |file|
-                  # Only this writer's generated header and reflection can be reused.
-                  next unless file.gets(96)&.start_with?('# Dream Cycle')
+                  signatures = read_signatures(file: file)
+                  next unless signatures
 
-                  # The writer may have selected more traces under an earlier policy.
-                  header = file.gets
-                  match = header&.match(/\A<!-- Evidence: ([a-f0-9,]*) -->\n\z/)
-                  next unless match
-
-                  signatures = match[1].split(',')
                   marker = "\n## Reflection\n\n"
                   next { signatures: signatures, narrative: nil } unless file.read(marker.bytesize) == marker
 
@@ -115,9 +138,6 @@ module Legion
                   )
                   { signatures: signatures, narrative: text.empty? ? nil : text }
                 end
-              rescue IOError, SystemCallError => e
-                handle_exception(e, level: :warn, operation: :read_dream_entry)
-                nil
               end
               private_class_method :read_entry
 
@@ -141,9 +161,6 @@ module Legion
 
                 log.info("[dream] journal written to #{path}")
                 path
-              rescue IOError, SystemCallError => e
-                handle_exception(e, level: :warn, operation: :write_dream_journal)
-                nil
               end
 
               def build_entry(results:, phase_data:, **)
@@ -162,9 +179,11 @@ module Legion
               end
 
               def section_narrative(lines, results, phase_data)
-                return unless Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnhancer.available?
+                narrative = phase_data.fetch(:journal_narrative) do
+                  return unless Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnhancer.available?
 
-                narrative = Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnhancer.narrate_journal(results: results, phase_data: phase_data)
+                  Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnhancer.narrate_journal(results: results, phase_data: phase_data)
+                end
                 return unless narrative
 
                 lines << '## Reflection'

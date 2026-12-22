@@ -55,6 +55,7 @@ module Legion
                   return progress.merge(status: :busy) unless lock.flock(File::LOCK_EX | File::LOCK_NB)
 
                   pending = sources(traces: traces)
+                  return progress.merge(status: :deferred) if Legion::Settings[:client][:shutting_down]
                   return progress.merge(status: :current) if pending.empty?
 
                   @limits[:max_batches_per_cycle].times do
@@ -63,7 +64,7 @@ module Legion
 
                     batch = limited_batch(pending: pending)
                     if batch.size < @limits[:min_batch_size]
-                      status = pending.size < @limits[:min_batch_size] ? :waiting : :prompt_too_small
+                      status = batch.size < pending.size ? :prompt_too_small : :waiting
                       return progress.merge(status: status)
                     end
 
@@ -80,9 +81,6 @@ module Legion
                   end
                   progress.merge(status: :compacted)
                 end
-              rescue IOError, SystemCallError => e
-                handle_exception(e, level: :warn, operation: :compact_dream_history)
-                progress.merge(status: :deferred)
               end
 
               private

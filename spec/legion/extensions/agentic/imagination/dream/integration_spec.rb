@@ -70,7 +70,7 @@ RSpec.describe 'Dream cycle integration', :isolated_dream_journal do
 
     # 8. Verify dream-tagged semantic traces exist in memory (organic recall mechanism)
     dream_traces = memory_store.all_traces.select { |t| t[:domain_tags].any? { |d| d.start_with?('dream:') } }
-    # May be 0 if no agenda items formed (depends on phase outputs), but structure should work
+    expect(dream_traces).not_to be_empty
     expect(dream_traces).to all(satisfy { |t| t[:trace_type] == :semantic })
 
     # 9. Simulate return to dormant after dream completes

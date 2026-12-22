@@ -28,7 +28,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnha
     context = { evidence: [{ trace_type: :episodic, content_payload: evidence }], previous_narrations: ['Earlier finding'] }
     calls = []
     allow(llm).to receive(:chat) do |message:, caller:, tokens:, **options|
-      expect(options.keys & %i[provider instance model tier]).to be_empty
+      expect(options.slice(:provider, :instance, :model, :tier).compact).to be_empty
       data = Legion::JSON.load(message.lines.last)
       expect(data[:evidence].first[:evidence]).to eq(evidence)
       expect(data[:previous_narrations]).to eq(context[:previous_narrations])
@@ -102,7 +102,8 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnha
     common = 'The reader test against the release candidate. ' * 320
     first = { trace_id: 'older', domain_tags: [:work], content_payload: { outcome: "#{common}passed", internal: 'hidden' } }
     second = { trace_id: 'newer', domain_tags: [:work], content_payload: { outcome: "#{common}failed" } }
-    expect(llm).to receive(:chat).once do |message:, caller:, system:, tools:, tool_choice:, debate:|
+    expect(llm).to receive(:chat).once do |message:, caller:, system:, tools:, tool_choice:, debate:, **options|
+      expect(options.slice(:provider, :instance, :model, :tier).compact).to be_empty
       expect(caller[:operation]).to eq(:resolve_contradiction)
       expect(system).to eq(described_class::DREAM_SYSTEM_PROMPT)
       expect(tools).to be_empty
@@ -121,11 +122,16 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnha
     expect(resolve.call).to be_nil
   end
 
-  it 'reports the original provider error and defers an unserved agenda' do
+  it 'lets the original provider failure reach the runner' do
     error = Legion::LLM::LLMError.new('provider unavailable')
     allow(llm).to receive(:chat).and_raise(error)
-    expect(described_class).to receive(:handle_exception).with(error, level: :warn, operation: :synthesize_agenda).and_call_original
-    expect(client.phase_agenda_formation).to eq(status: :deferred, agenda_items: 0)
+    expect(described_class).not_to receive(:handle_exception)
+    expect { client.phase_agenda_formation }.to(raise_error { |raised| expect(raised).to equal(error) })
+    expect(client.dream_store.agenda).to be_empty
+  end
+
+  it 'uses the native helper for every operation' do
+    expect(described_class.method(:llm_chat).owner.name).to eq('Legion::LLM::Helper')
   end
 
   it 'does not swallow code errors' do
@@ -141,8 +147,9 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnha
     end.to raise_error(ArgumentError, 'incorrect arguments')
   end
 
-  it 'treats a helpers-only LLM namespace as unavailable' do
-    stub_const('Legion::LLM', Module.new)
+  it 'honors the native connection check without dispatching a request' do
+    expect(described_class).to receive(:llm_connected?).and_return(false)
+    expect(llm).not_to receive(:chat)
     expect(described_class.available?).to be(false)
   end
 

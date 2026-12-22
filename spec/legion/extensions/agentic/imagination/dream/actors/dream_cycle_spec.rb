@@ -1,51 +1,27 @@
 # frozen_string_literal: true
 
-# Legion::Extensions::Actors::Every is already stubbed in spec_helper.rb
-# and 'legion/extensions/actors/every' is already in $LOADED_FEATURES.
 require 'legion/extensions/agentic/imagination/dream/actors/dream_cycle'
 
 RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Actor::DreamCycle do
-  subject(:actor) { described_class.new }
+  subject(:actor) { described_class.allocate }
 
-  describe '#runner_class' do
-    it 'returns the DreamCycle runner module' do
-      expect(actor.runner_class).to eq(Legion::Extensions::Agentic::Imagination::Dream::Runners::DreamCycle)
+  it 'tracks the scheduled cycle through Runner without starting a relationship chain' do
+    expect(actor.use_runner?).to be(true)
+    expect(actor.generate_task?).to be(true)
+    expect(actor.check_subtask?).to be(false)
+    expect(actor.runner_class).to be(Legion::Extensions::Agentic::Imagination::Dream::Runners::DreamCycle)
+    expect(actor.function).to eq(:execute_dream_cycle)
+  end
+
+  it 'returns a failed result to Runner when shutdown defers a scheduled task' do
+    Legion::Settings.with_overlay(client: { shutting_down: true }) do
+      result = actor.runner_class.public_send(actor.function, task_id: 42)
+      expect(result).to include(success: false, status: :deferred, reason: :shutting_down)
     end
   end
 
-  describe '#runner_function' do
-    it 'returns execute_dream_cycle' do
-      expect(actor.runner_function).to eq('execute_dream_cycle')
-    end
-  end
-
-  describe '#time' do
-    it 'returns 300' do
-      expect(actor.time).to eq(300)
-    end
-  end
-
-  describe '#run_now?' do
-    it 'returns false' do
-      expect(actor.run_now?).to be false
-    end
-  end
-
-  describe '#use_runner?' do
-    it 'returns false' do
-      expect(actor.use_runner?).to be false
-    end
-  end
-
-  describe '#check_subtask?' do
-    it 'returns false' do
-      expect(actor.check_subtask?).to be false
-    end
-  end
-
-  describe '#generate_task?' do
-    it 'returns false' do
-      expect(actor.generate_task?).to be false
-    end
+  it 'waits for the configured interval before the first run' do
+    expect(actor.run_now?).to be(false)
+    expect(actor.time).to eq(300)
   end
 end

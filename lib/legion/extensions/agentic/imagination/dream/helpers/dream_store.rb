@@ -14,6 +14,7 @@ module Legion
 
               def initialize(**)
                 @agenda          = []
+                @pending_traces  = {}.compare_by_identity
                 @walk_results    = []
                 @contradictions  = []
                 @entropy_history = []
@@ -33,6 +34,29 @@ module Legion
                 }
 
                 trim_agenda!
+              end
+
+              # A particular agenda item owns its Memory UUID only until its
+              # write is acknowledged. A later, identical proposal is new work.
+              def stage_trace!(item:, trace:, **)
+                existing = @pending_traces[item]
+                raise ArgumentError, 'pending dream partition changed' if existing && existing[:partition_id] != trace[:partition_id]
+
+                @agenda << item unless @agenda.any? { |queued| queued.equal?(item) }
+                @pending_traces[item] ||= trace.slice(:trace_id, :partition_id)
+                trace.merge(@pending_traces.fetch(item))
+              end
+
+              def pending_writes?(**) = !@pending_traces.empty?
+
+              def retire_traces!(ids:, **)
+                items = @pending_traces.filter_map { |item, trace| item if ids.include?(trace[:trace_id]) }
+                acknowledge!(items: items)
+              end
+
+              def acknowledge!(items:, **)
+                items.each { |item| @pending_traces.delete(item) }
+                @agenda.delete_if { |item| items.any? { |written| written.equal?(item) } }
               end
 
               def record_walk_result(source_id:, path:, novelty_score:, **)
@@ -73,6 +97,7 @@ module Legion
 
               def clear(**)
                 @agenda.clear
+                @pending_traces.clear
                 @walk_results.clear
                 @contradictions.clear
                 @entropy_history.clear
@@ -83,6 +108,7 @@ module Legion
               def trim_agenda!
                 excess = @agenda.size - Legion::Extensions::Agentic::Imagination.settings[:dream][:agenda_max_items]
                 @agenda.shift(excess) if excess.positive?
+                @pending_traces.keep_if { |item, _| @agenda.any? { |queued| queued.equal?(item) } }
               end
             end
           end

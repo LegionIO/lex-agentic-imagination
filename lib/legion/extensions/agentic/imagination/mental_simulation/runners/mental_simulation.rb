@@ -14,6 +14,9 @@ module Legion
               include Legion::Logging::Helper
               extend self
 
+              ENGINE_INIT_LOCK = Mutex.new
+              private_constant :ENGINE_INIT_LOCK
+
               def create_mental_simulation(label:, domain:, **)
                 sim = engine.create_simulation(label: label, domain: domain)
                 unless sim
@@ -98,8 +101,10 @@ module Legion
 
               private
 
-              def engine
-                @engine ||= Legion::Extensions::Agentic::Imagination::MentalSimulation::Helpers::SimulationEngine.new
+              def engine(**)
+                @engine || ENGINE_INIT_LOCK.synchronize do
+                  @engine ||= Legion::Extensions::Agentic::Imagination::MentalSimulation::Helpers::SimulationEngine.new
+                end
               end
             end
           end

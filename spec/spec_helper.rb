@@ -40,6 +40,11 @@ module Legion
           define_method(:check_subtask?) { value }
         end
 
+        def self.generate_task(value)
+          define_method(:generate_task?) { value }
+        end
+
+        def use_runner? = true
         def generate_task? = false
         def run_now? = false
 

@@ -38,7 +38,7 @@ module Legion
               },
               context:                           {
                 trace_limit: 64, history_limit: 12, selection_window: 24, recent_limit: 16,
-                trace_bytes: nil, history_bytes: nil, prompt_bytes: nil, max_output_tokens: 32_768,
+                trace_bytes: nil, history_bytes: nil, prompt_bytes: 860_000, max_output_tokens: 32_768,
                 half_life_seconds: 86_400, weights: { relevance: 0.45, recency: 0.25, novelty: 0.30 }
               }
             },

@@ -13,18 +13,22 @@ module Legion
               def initialize(**)
                 @simulations = {}
                 @history     = []
+                @capacity_lock = Mutex.new
               end
 
               def create_simulation(label:, domain:, **)
                 max = Legion::Extensions::Agentic::Imagination.settings[:mental_simulation][:max_simulations]
-                return unless max.positive?
+                raise ArgumentError, 'invalid mental_simulation max_simulations' unless max.is_a?(Integer) && max >= 0
+                return if max.zero?
 
-                prune_simulations if @simulations.size >= max
-                return if @simulations.size >= max
+                # The maintenance timer and concurrent requests share this engine.
+                @capacity_lock.synchronize do
+                  return if @simulations.size > max
+                  return if @simulations.size == max && prune_oldest_terminal!.zero?
 
-                sim = Legion::Extensions::Agentic::Imagination::MentalSimulation::Helpers::Simulation.new(label: label, domain: domain)
-                @simulations[sim.id] = sim
-                sim
+                  sim = Legion::Extensions::Agentic::Imagination::MentalSimulation::Helpers::Simulation.new(label: label, domain: domain)
+                  @simulations[sim.id] = sim
+                end
               end
 
               def add_simulation_step(simulation_id:, action:,
@@ -130,14 +134,18 @@ module Legion
               end
 
               def prune_simulations(**)
+                @capacity_lock.synchronize { prune_oldest_terminal! }
+              end
+
+              private
+
+              def prune_oldest_terminal!
                 completed = @simulations.values.select { |sim| %i[completed failed aborted].include?(sim.state) }
                 oldest = completed.min_by(&:created_at)
                 return 0 unless oldest
 
                 @simulations.delete(oldest.id) ? 1 : 0
               end
-
-              private
 
               def archive_simulation(sim)
                 @history << { simulation_id: sim.id, state: sim.state, archived_at: Time.now.utc }

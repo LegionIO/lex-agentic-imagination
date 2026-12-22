@@ -2,6 +2,7 @@
 
 require 'date'
 require 'digest/sha2'
+require 'legion/json/helper'
 require 'legion/extensions/agentic/imagination/settings'
 
 module Legion
@@ -11,6 +12,8 @@ module Legion
         module Dream
           module Helpers
             module Evidence
+              extend Legion::JSON::Helper
+
               # Only projections visible in the current public trace store belong in
               # the background journal. Personal records use GAIA's scoped narrator.
               PRIVATE_FIELDS = %i[identity principal_id agent_id owner owner_id user_id partner_id conversation_id exchange_id
@@ -24,26 +27,59 @@ module Legion
                 def select(traces:, unresolved:, history:, now: Time.now.utc, **)
                   config = Legion::Extensions::Agentic::Imagination.settings[:dream][:context]
                   validate!(config: config)
-                  interests = recent_context(traces: traces, config: config)
-                  cues = terms(text: normalize(text: interests.join(' ')))
                   seen = {}
                   window = history.last(config[:selection_window])
                   window.each_with_index do |entry, index|
                     entry[:signatures].each { |key| seen[key] = (index + 1).fdiv(window.size) }
                   end
+                  interests = recent_context(traces: traces, config: config)
+                  cues = terms(text: normalize(text: interests.join(' ')))
                   open_ids = unresolved.to_set { |trace| trace[:trace_id] }
-                  chosen = select_records(traces: traces, open_ids: open_ids, cues: cues, seen: seen, config: config, now: now)
-                  selected = chosen.map { |row| row[:trace] }
-                  signatures = chosen.map { |row| row[:signature] }
-                  signatures.concat(interests.map { |text| Digest::SHA256.hexdigest(normalize(text: text)) }).uniq!
-                  {
-                    evidence:            selected,
-                    unresolved_traces:   selected.select { |trace| open_ids.include?(trace[:trace_id]) },
-                    signatures:          signatures,
-                    partner_context:     interests,
-                    previous_narrations: history.last(config[:history_limit]).filter_map { |entry| entry[:narrative] },
-                    new_evidence_count:  signatures.count { |key| !seen.key?(key) }
-                  }
+                  chosen, oversized = select_records(traces: traces, open_ids: open_ids, cues: cues, seen: seen, config: config, now: now)
+                  narratives = history.last(config[:history_limit]).filter_map { |entry| entry[:narrative] }
+                  groups = { evidence: chosen, partner_context: interests, previous_narrations: narratives }
+                  packed = pack(groups: groups, budget: config[:prompt_bytes], lock_evidence: false) { |row| row[:bytes] }
+                  selection = admitted_selection(packed: packed || {}, open_ids: open_ids, seen: seen)
+                  if selection[:new_evidence_count].zero?
+                    unseen = oversized || chosen.any? { |row| !seen.key?(row[:signature]) } ||
+                             (interests - selection[:partner_context]).any? { |text| !seen.key?(Digest::SHA256.hexdigest(normalize(text: text))) }
+                    selection[:prompt_too_small] = true if !packed || unseen
+                  end
+                  selection
+                end
+
+                def observation(trace:, **)
+                  return unless trace.is_a?(Hash) && public_input?(trace: trace)
+
+                  text = trace[:content_payload]
+                  text = excerpt(trace: trace, limit: Legion::Extensions::Agentic::Imagination.settings[:dream][:context][:trace_bytes]) if text.is_a?(Hash)
+                  return unless text.is_a?(String) && text.valid_encoding? && !text.empty? && (text.encoding == Encoding::UTF_8 || text.ascii_only?)
+
+                  { kind: trace[:trace_type], evidence: text }
+                end
+
+                # Selection shares space with recent history. Both requests keep
+                # those observations and cues ahead of any later phase outputs.
+                def pack(groups:, budget:, lock_evidence: true, **)
+                  return groups.reject { |_key, rows| rows.empty? } if budget.nil?
+                  return if budget < 2
+
+                  remaining = budget - 2 # outer braces
+                  packed = {}
+                  batches = lock_evidence ? [groups.slice(:evidence, :partner_context), groups.except(:evidence, :partner_context)] : [groups]
+                  batches.each do |batch|
+                    each_candidate(groups: batch) do |key, row|
+                      size = key == :evidence && block_given? ? yield(row) : json_dump(row).bytesize
+                      size += group_bytes(key: key) unless packed.key?(key)
+                      size += 1 unless packed.empty? # comma between groups or array items
+                      next if size > remaining
+
+                      (packed[key] ||= []) << row
+                      remaining -= size
+                    end
+                  end
+                  packed[:previous_narrations]&.reverse!
+                  packed
                 end
 
                 def validate!(config:, **)
@@ -78,7 +114,7 @@ module Legion
                 end
 
                 def public_input?(trace:, **)
-                  return false if %i[firmware identity].include?(trace[:trace_type]) || trace[:storage_tier] == :erased
+                  return false if %w[firmware identity].include?(trace[:trace_type].to_s) || trace[:storage_tier].to_s == 'erased'
 
                   payload = trace[:content_payload]
                   if payload.is_a?(Hash)
@@ -90,6 +126,35 @@ module Legion
                 end
 
                 private
+
+                def admitted_selection(packed:, open_ids:, seen:)
+                  admitted = Array(packed[:evidence])
+                  selected = admitted.map { |row| row[:trace] }
+                  partners = Array(packed[:partner_context])
+                  signatures = admitted.map { |row| row[:signature] }
+                  signatures.concat(partners.map { |text| Digest::SHA256.hexdigest(normalize(text: text)) }).uniq!
+                  {
+                    evidence:            selected,
+                    unresolved_traces:   selected.select { |trace| open_ids.include?(trace[:trace_id]) },
+                    signatures:          signatures,
+                    partner_context:     partners,
+                    previous_narrations: Array(packed[:previous_narrations]),
+                    new_evidence_count:  signatures.count { |key| !seen.key?(key) }
+                  }
+                end
+
+                def group_bytes(key:)
+                  json_dump({ key => [] }).bytesize - 2
+                end
+
+                def each_candidate(groups:)
+                  groups.values.map(&:size).max.to_i.times do |index|
+                    groups.each do |key, rows|
+                      row = rows[key == :previous_narrations ? -index - 1 : index]
+                      yield(key, row) if row
+                    end
+                  end
+                end
 
                 def validate_sizes!(config:, **)
                   %i[trace_bytes history_bytes prompt_bytes half_life_seconds].each do |key|
@@ -105,23 +170,46 @@ module Legion
                 # nonnegative. Continue past duplicates and private records.
                 def select_records(traces:, open_ids:, cues:, seen:, config:, now:)
                   limit = config[:trace_limit]
-                  return [] if limit.zero?
+                  return [[], false] if limit.zero?
 
                   ordered = ranked_candidates(traces: traces, open_ids: open_ids, cues: cues, config: config, now: now)
                   chosen = {}
                   excerpts = {}
                   floor = nil
+                  oversized = false
+                  budget = config[:prompt_bytes]
+                  capacity = budget - group_bytes(key: :evidence) - 2 if budget
                   ordered.reverse_each do |bound, trace|
                     break if floor && (bound <=> floor) <= 0
                     break if Legion::Settings[:client][:shutting_down]
 
                     row = score_candidate(trace: trace, age: -bound[2], cues: cues, seen: seen, config: config, excerpts: excerpts)
                     next unless row
-                    next if floor && (row[:rank] <=> floor) <= 0
+
+                    threshold = chosen.dig(row[:signature], :rank) || floor
+                    next if threshold && (row[:rank] <=> threshold) <= 0
+
+                    # An individually oversized row must never establish the
+                    # ranking floor and hide a smaller, lower-ranked observation.
+                    if capacity
+                      row[:bytes] = json_dump(observation(trace: row[:trace])).bytesize
+                      if row[:bytes] > capacity
+                        oversized = true unless seen.key?(row[:signature])
+                        next
+                      end
+                    end
 
                     floor = retain!(chosen: chosen, row: row, limit: limit)
                   end
-                  chosen.values.sort_by { |row| row[:rank] }.reverse
+                  [ranked_batch(chosen: chosen, seen: seen, config: config), oversized]
+                end
+
+                def ranked_batch(chosen:, seen:, config:)
+                  rows = chosen.values.sort_by { |row| row[:rank] }.reverse
+                  return rows unless config[:weights][:novelty].positive?
+
+                  fresh = rows.reject { |row| seen.key?(row[:signature]) }
+                  fresh.empty? ? rows : fresh
                 end
 
                 def ranked_candidates(traces:, open_ids:, cues:, config:, now:)
@@ -154,8 +242,7 @@ module Legion
                 end
 
                 def retain!(chosen:, row:, limit:)
-                  other = chosen[row[:signature]]
-                  chosen[row[:signature]] = row if !other || (row[:rank] <=> other[:rank]).positive?
+                  chosen[row[:signature]] = row
                   return if chosen.size < limit
 
                   if chosen.size > limit

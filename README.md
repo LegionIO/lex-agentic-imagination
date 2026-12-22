@@ -5,7 +5,7 @@ Domain consolidation gem for imagination, creativity, and offline simulation. Bu
 ## Overview
 
 **Gem**: `lex-agentic-imagination`
-**Version**: 0.1.16
+**Version**: 0.1.17
 **Namespace**: `Legion::Extensions::Agentic::Imagination`
 
 ## Sub-Modules
@@ -32,12 +32,13 @@ Domain consolidation gem for imagination, creativity, and offline simulation. Bu
 
 ## Installation
 
-Use Ruby 3.4 or later. Bundler installs `legion-settings` 1.4.5 or later and
-`legion-logging` 1.5.0 or later. Add the second gem for dream cycles.
+Use Ruby 3.4 or later. The gem requires `legion-settings` 1.4.5 or later,
+`legion-logging` 1.5.0 or later and `legion-llm` 0.16.61 or later.
+Add the second gem for dream cycles.
 
 ```ruby
 gem 'lex-agentic-imagination'
-gem 'lex-agentic-memory', '>= 0.2.4'
+gem 'lex-agentic-memory', '>= 0.2.5'
 ```
 
 ## Scheduled work
@@ -56,9 +57,17 @@ Callers using the time travel runner directly should use
 
 ### Dream agenda
 
-Dream requests use the standard Legion LLM chat service with tool calls
-disabled. The runner defers an unserved agenda before writing any agenda
-traces. If the service is offline or a completed reply has no usable suggestions,
+The scheduled actor submits `execute_dream_cycle` to `Legion::Runner` with
+task generation enabled and relationship checks disabled. The job engine
+emits `task.failed` for failures. It records `task.exception` for a raised
+exception when Data is connected and the function is registered.
+
+All four dream operations use `Legion::LLM::Helper#llm_chat` with tools and
+debate disabled. Routing and provider errors propagate to the caller. The
+cycle requests journal narration before writing agenda traces. If a requested
+agenda or narration returns no text, the cycle defers without marking the
+evidence as reviewed. Pending items take priority over compaction on retry.
+When the service is offline or a completed reply has no usable suggestions,
 the cycle derives items from memory and phase results.
 
 The dream's own items take priority in the agenda. If Mind Growth is
@@ -138,8 +147,9 @@ to decide whether an episodic trace has weakened.
 ### Dream evidence and compaction
 
 The scheduled actor ranks distinct work memories by relevance, recency and
-recent use. It prefers material absent from the selection window when the
-novelty weight is positive. Eligible direct observations and imprints supply
+recent use. With a positive novelty weight, a fresh batch excludes observations
+already reviewed in the selection window. Earlier narrations still provide
+context. Eligible direct observations and imprints supply
 work cues such as objectives, constraints and outcomes. The model receives the
 same sample in agenda formation and narration. The narration also receives this
 cycle's proposed checks. An agenda item never clears an unresolved source.
@@ -159,7 +169,19 @@ remain separate. Standalone, worker, lite and unresolved clients retain their
 exact scope.
 
 On shutdown an active request can finish. The cycle defers before another
-phase or journal request. A completed compaction batch keeps its checkpoint.
+phase or journal request. Once Memory accepts the agenda, the cycle saves
+the prepared journal and signatures even if shutdown interrupts a later phase.
+A completed compaction batch keeps its checkpoint.
+
+Only one cycle at a time runs on a given client or on the hosted runner.
+An overlapping call returns `deferred` with reason `cycle_active`. If the
+local Memory flush fails after staging the agenda, the same client or hosted
+runner can finish it on the next call. It reuses the staged trace IDs and
+records the evidence signatures without another inference call. The receipt
+holds no journal prose. It expires after `partition_ttl` and is discarded
+when the store, scope or session changes or a required trace disappears.
+A later proposal with the same text gets a new ID. This recovery is local
+to a running process. Only saved journal and compaction files survive a restart.
 
 Unscoped legacy Markdown is left untouched. Earlier suggestions in the current public
 Memory partition can still be compacted. Owner-tagged rows and personal stores
@@ -173,9 +195,18 @@ the last source processed. Retain these files to retain progress across restarts
 Late imports older than the saved position are outside the forward scan.
 Compaction leaves the source notes intact, creates no agenda traces, and never
 feeds its own summaries into another compaction. A failed batch remains pending.
-A final group below the minimum waits for another source.
+Only usable reflections count toward the batch. A read failure stops the
+scan before it can advance past that entry. A final group below the minimum
+waits for another source. When the byte budget prevents a complete minimum
+batch, the compactor reports `prompt_too_small`.
 
-Agenda and journal requests include the full selected text by default.
+Agenda and journal requests share the same observations and work cues.
+By default each JSON payload can use 860,000 UTF-8 bytes, including escaping
+and separators. Selection packs whole records and leaves omitted evidence
+eligible for later cycles. If no new record can fit, the cycle reports a
+size error. Increase `context.prompt_bytes` or set `context.trace_bytes` to
+limit individual excerpts. This budget excludes the prompt instructions.
+
 The agenda and journal each request at most 32,768 output tokens by default.
 A smaller host limit takes precedence. Set `context.max_output_tokens` to
 `null` to inherit the host allowance. This setting leaves the input intact.
@@ -183,9 +214,8 @@ The router checks the input and reserved output together before ranking
 eligible offerings. Compaction has its own output limit.
 Conflict checks use the same public fields and require both observations.
 Compaction reads the reflection directly, independently of the journal
-excerpt setting. All dream requests use `Legion::LLM.chat`. Legion LLM
-checks the actual request against its published inventory and chooses the
-route. The extension makes no assumptions about a model's context window.
+excerpt setting. Legion LLM checks the request against its published inventory
+and chooses the route.
 
 Configure these selection and compaction defaults under `extensions.agentic.imagination.dream` through
 Legion Settings. The actor reads limits on each cycle. A timer interval change
@@ -200,7 +230,7 @@ takes effect at actor startup.
     "recent_limit": 16,
     "trace_bytes": null,
     "history_bytes": null,
-    "prompt_bytes": null,
+    "prompt_bytes": 860000,
     "max_output_tokens": 32768,
     "half_life_seconds": 86400,
     "weights": { "relevance": 0.45, "recency": 0.25, "novelty": 0.30 }
@@ -224,7 +254,7 @@ A `null` byte limit leaves that field uncapped by Imagination. A positive
 integer sets a UTF-8 byte limit. `context.prompt_bytes` limits the encoded
 JSON for the agenda, journal and conflict checks. `compaction.prompt_bytes` limits the
 whole compaction user message. `summary_bytes` applies to each output line.
-Leave `max_output_tokens` at `null` to use the standard LLM output allowance
+Leave `compaction.max_output_tokens` at `null` to use the standard LLM output allowance
 or supply a positive token count for compaction.
 
 `context.history_limit` controls earlier narrations. Zero disables journal
@@ -242,7 +272,7 @@ Set these keys under `extensions.agentic.imagination.mental_simulation`.
 | Key | Default | Effect |
 |---|---|---|
 | `maintenance_interval` | `300` | Time between pruning runs. |
-| `max_simulations` | `100` | At capacity, reclaim the oldest terminal simulation. With no free slot the runner returns `max_simulations_reached`. Zero prevents creation. |
+| `max_simulations` | `100` | At capacity, reclaim the oldest completed, failed or aborted simulation. Concurrent callers share the limit. With no free slot the runner returns `max_simulations_reached`. Zero prevents creation. |
 | `max_steps_per_sim` | `50` | Maximum steps per simulation. |
 | `max_history`, `report_limit` | `500`, `5` | Archive size and default ranked report size. Zero disables the corresponding output. |
 | `default_predicted_outcome`, `default_confidence`, `default_risk` | `success`, `0.5`, `0.1` | Initial step values when omitted. |
