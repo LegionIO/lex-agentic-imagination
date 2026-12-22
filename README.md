@@ -5,7 +5,7 @@ Domain consolidation gem for imagination, creativity, and offline simulation. Bu
 ## Overview
 
 **Gem**: `lex-agentic-imagination`
-**Version**: 0.1.18
+**Version**: 0.1.19
 **Namespace**: `Legion::Extensions::Agentic::Imagination`
 
 Imagination disables remote invocation and MCP tool discovery at the extension
@@ -102,6 +102,21 @@ Legion::Settings.with_overlay(extensions: { agentic: { imagination: { dream: { j
   result.dig(:phases, :consolidation_commit, :traces_written)
 end
 ```
+
+## Following a dream cycle
+
+Look for `[agentic][imagination][dream]` in the host log. At debug level,
+`action=select_evidence` reports the candidate and admitted counts. Each
+`prior_offsets` value counts back from the newest eligible journal cycle,
+starting at one. `action=dream_prompt` compares the category counts before
+and after packing. Its data size covers the JSON portion. Dispatch entries
+measure the complete prompt and system instruction separately in UTF-8 bytes.
+Phase and model durations use a monotonic clock in milliseconds.
+
+Info entries distinguish a prepared agenda, an acknowledged Memory write,
+a written journal and a committed compaction batch. A rejected or failed
+model response produces a warning. Check the phase result before assuming a
+write succeeded. Actor selection and the direct job result are separate events.
 
 ## Configuration
 

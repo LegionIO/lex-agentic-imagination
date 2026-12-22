@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'legion/logging/helper'
 require 'legion/extensions/agentic/imagination/settings'
 
 module Legion
@@ -9,6 +10,8 @@ module Legion
         module Dream
           module Helpers
             module AssociationWalker
+              extend Legion::Logging::Helper
+
               module_function
 
               def walk(store:, start_id:, max_hops: Legion::Extensions::Agentic::Imagination.settings[:dream][:association_walk_hops],
@@ -18,7 +21,7 @@ module Legion
 
                 raw = store.walk_associations(start_id: start_id, max_hops: max_hops)
 
-                raw.filter_map do |result|
+                selected = raw.filter_map do |result|
                   score = compute_novelty(
                     path:        result[:path],
                     depth:       result[:depth],
@@ -30,6 +33,8 @@ module Legion
 
                   result.merge(novelty_score: score)
                 end
+                log.debug { "action=association_walk paths=#{raw.size} novel=#{selected.size} max_hops=#{max_hops} threshold=#{novelty_threshold}" }
+                selected
               end
 
               def select_start_trace(store:, **)
@@ -40,6 +45,7 @@ module Legion
                     (t[:trace_type] == :episodic && t[:reinforcement_count].zero? && t[:emotional_intensity] >= thresholds[:episodic_intensity]) ||
                     (t[:confidence].is_a?(Numeric) && t[:confidence] < thresholds[:low_confidence] && t[:reinforcement_count].zero?)
                 end
+                log.debug { "action=select_start_trace candidates=#{candidates.size}" }
                 candidates.max_by { |t| t[:emotional_intensity] }
               end
 

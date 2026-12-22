@@ -36,6 +36,15 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidenc
     store.write_trace(trace: helper.new_trace(type: :episodic, content_payload: payload, unresolved: true, emotional_intensity: 0.7, **extra))
   end
 
+  it 'reports selected history positions relative to the latest cycle, skipping duplicates and empty notes' do
+    lines = []
+    allow(described_class.log).to receive(:debug) { |&event| lines << event.call }
+    history = ['first', 'repeat', nil, 'repeat'].map { |text| { signatures: [], narrative: text } }
+    result = choose(rows: [trace(id: 1, content: 'fresh')], previous: history)
+    expect(result[:previous_narrations]).to eq(%w[first repeat])
+    expect(lines).to include(a_string_including('action=select_evidence', 'admitted=1', 'prior_cycles=4', 'prior_offsets=[4, 1]'))
+  end
+
   it 'ranks by the live goal and recency independently of insertion order' do
     old = trace(id: 1, content: 'rollback prior contract', age: 604_800)
     new_check = trace(id: 2, content: 'rollback prior contract validation')

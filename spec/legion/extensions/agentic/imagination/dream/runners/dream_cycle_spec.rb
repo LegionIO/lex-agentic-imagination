@@ -28,6 +28,16 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Runners::DreamCy
       )
     end
 
+    it 'records phase outcomes and the cycle duration through a standalone client' do
+      events = []
+      allow(client.log).to receive(:debug) { |*args, &block| events << (block ? block.call : args.first) }
+      result = client.execute_dream_cycle
+      expect(result[:status]).to eq(:completed)
+      expect(events).to include(a_string_matching(/action=dream_phase phase=memory_audit status=completed elapsed_ms=\d+/))
+      expect(events).to include(a_string_matching(/action=execute_dream_cycle elapsed_ms=\d+/))
+      expect(events.count { |line| line.include?('action=dream_phase') && line.include?('elapsed_ms=') }).to eq(result[:phases].size)
+    end
+
     it 'returns completed status' do
       result = client.execute_dream_cycle
       expect(result).to include(status: :completed, success: true)

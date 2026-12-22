@@ -8,7 +8,12 @@ module Legion
           module Actor
             class Maintenance < Legion::Extensions::Actors::Every
               def runner_class = Runners::EmbodiedSimulation
-              def runner_function = 'update_embodied_simulation'
+
+              def runner_function
+                log.debug { 'action=select_job function=update_embodied_simulation' }
+                'update_embodied_simulation'
+              end
+
               def time = 60
               def use_runner? = false
               def check_subtask? = false

@@ -17,7 +17,11 @@ module Legion
               def time(**) = Legion::Extensions::Agentic::Imagination.settings[:time_travel][:maintenance_interval]
 
               def runner_class = Legion::Extensions::Agentic::Imagination::TimeTravel::Runners::MentalTimeTravel
-              def runner_function = 'update_mental_time_travel'
+
+              def runner_function
+                log.debug { 'action=select_job function=update_mental_time_travel' }
+                'update_mental_time_travel'
+              end
             end
           end
         end

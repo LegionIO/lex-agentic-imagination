@@ -40,12 +40,17 @@ module Legion
                 scopes = history_scopes(scope: scope, partition: partition)
                 pattern = /\Adream-\d{4}-\d\d-\d\d_\d{6}_\d{9}-#{Regexp.union(scopes)}\.md\z/
                 names = Dir.each_child(directory).lazy.grep(pattern).max([limits[:history_limit], limits[:selection_window]].max)
-                names.reverse.filter_map do |name|
+                entries = names.reverse.filter_map do |name|
                   read_entry(path: File.join(directory, name), narrative_bytes: limits[:history_bytes])
                 rescue IOError, SystemCallError => e
                   handle_exception(e, level: :warn, operation: :read_dream_entry)
                   nil
                 end
+                log.debug do
+                  "action=read_dream_history files=#{names.size} eligible=#{entries.size} " \
+                    "narrations=#{entries.count { |row| row[:narrative] }} excerpts=#{entries.count { |row| row[:excerpt] }}"
+                end
+                entries
               rescue IOError, SystemCallError => e
                 handle_exception(e, level: :warn, operation: :read_dream_history)
                 []
@@ -146,7 +151,10 @@ module Legion
 
               def write_entry(results:, phase_data:, **)
                 dream = Legion::Extensions::Agentic::Imagination.settings[:dream]
-                return unless dream[:journal_enabled]
+                unless dream[:journal_enabled]
+                  log.debug { 'action=write_dream_journal status=skipped reason=disabled' }
+                  return
+                end
 
                 directory = File.expand_path(dream[:journal_directory])
                 FileUtils.mkdir_p(directory)
@@ -162,7 +170,9 @@ module Legion
                   File.rename(file.path, path)
                 end
 
-                log.info("[dream] journal written to #{path}")
+                log.info do
+                  "[dream] journal written to #{path} bytes=#{content.bytesize} phases=#{results.size} signatures=#{Array(phase_data[:signatures]).size}"
+                end
                 path
               end
 
@@ -192,6 +202,7 @@ module Legion
                 # Only a Reflection section is eligible for future prompts and
                 # compaction. A repeat still commits this cycle's evidence.
                 repeated = phase_data[:narration_signatures]&.include?(Digest::SHA256.hexdigest(narrative))
+                log.debug { "action=journal_narration status=#{repeated ? :duplicate : :included} bytes=#{narrative.bytesize}" }
                 lines << (repeated ? '## Journal note' : '## Reflection')
                 lines << ''
                 lines << (repeated ? 'The model repeated a recent reflection.' : narrative)

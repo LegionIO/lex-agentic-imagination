@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.1.19] - 2026-12-22
+
+### Added
+- Trace actor selection and direct runner results with lazy debug logging. Dream selection reports the candidate pool, admitted categories and prior cycle offsets.
+- Record model input and response sizes, phase and model durations, agenda decisions, journal writes and compaction progress. Report failed or deferred work without advancing its checkpoint.
+
 ## [0.1.18] - 2026-12-22
 
 ### Fixed

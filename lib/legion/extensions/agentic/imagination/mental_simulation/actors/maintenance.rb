@@ -17,7 +17,11 @@ module Legion
               def time(**) = Legion::Extensions::Agentic::Imagination.settings[:mental_simulation][:maintenance_interval]
 
               def runner_class = Legion::Extensions::Agentic::Imagination::MentalSimulation::Runners::MentalSimulation
-              def runner_function = 'prune_completed'
+
+              def runner_function
+                log.debug { 'action=select_job function=prune_completed' }
+                'prune_completed'
+              end
             end
           end
         end

@@ -32,21 +32,23 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Associa
   end
 
   before do
-    # Store all traces
-    memory_store.write_trace(trace: trace_a)
-    memory_store.write_trace(trace: trace_b)
-    memory_store.write_trace(trace: trace_c)
-
-    # Link: a -> b -> c (bidirectional)
+    # Link the graph before Memory snapshots the three records.
     trace_a[:associated_traces] << trace_b[:trace_id]
     trace_b[:associated_traces] << trace_a[:trace_id]
     trace_b[:associated_traces] << trace_c[:trace_id]
     trace_c[:associated_traces] << trace_b[:trace_id]
+
+    memory_store.write_trace(trace: trace_a)
+    memory_store.write_trace(trace: trace_b)
+    memory_store.write_trace(trace: trace_c)
   end
 
   describe '.walk' do
     it 'returns walk results with novelty scores' do
+      logs = []
+      allow(described_class.log).to receive(:debug) { |&event| logs << event.call }
       results = described_class.walk(store: memory_store, start_id: trace_a[:trace_id])
+      expect(logs).to include(a_string_including("action=association_walk paths=2 novel=#{results.size}"))
       expect(results).not_to be_empty
       expect(results.first).to have_key(:novelty_score)
       expect(results.first).to have_key(:trace_id)

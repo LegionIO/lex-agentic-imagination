@@ -33,9 +33,14 @@ module Legion
               module_function
 
               def available?(**)
-                return false if Legion::Settings[:client][:shutting_down]
+                if Legion::Settings[:client][:shutting_down]
+                  log.debug { 'action=dream_inference status=skipped reason=shutdown' }
+                  return false
+                end
 
-                llm_connected?
+                connected = llm_connected?
+                log.debug { 'action=dream_inference status=skipped reason=not_connected' } unless connected
+                connected
               end
 
               # Resolve a contradiction between two traces using LLM reasoning.
@@ -45,11 +50,25 @@ module Legion
                 return unless available?
 
                 prompt = build_contradiction_prompt(trace_a: trace_a, trace_b: trace_b, strategy: strategy)
-                return unless prompt
+                unless prompt
+                  log.debug { 'action=resolve_contradiction status=skipped reason=no_eligible_pair' }
+                  return
+                end
 
-                response = llm_chat(message: prompt, **request_options(operation: :resolve_contradiction))
-                text = response_text(response: response)
-                parse_contradiction_response(text, trace_a, trace_b) if text
+                options = request_options(operation: :resolve_contradiction)
+                started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :millisecond)
+                log.debug do
+                  "action=resolve_contradiction status=dispatch prompt_bytes=#{prompt.bytesize} system_bytes=#{options[:system].bytesize} " \
+                    "max_output_tokens=#{options.dig(:tokens, :max) || :host}"
+                end
+                response = llm_chat(message: prompt, **options)
+                text = response_text(response: response, operation: :resolve_contradiction, started: started)
+                result = parse_contradiction_response(text, trace_a, trace_b) if text
+                log.debug { "action=resolve_contradiction verdict=#{result ? result[:resolution] : :mechanical_fallback}" }
+                result
+              rescue StandardError => e
+                log.warn { "action=resolve_contradiction status=failed error_class=#{e.class}" }
+                raise
               end
 
               # Synthesize dream phase results into a coherent agenda narrative.
@@ -62,11 +81,22 @@ module Legion
 
                 inputs = { unresolved_traces: unresolved_traces, contradictions: contradictions, walk_results: walk_results, entropy: entropy }
                 prompt = build_agenda_prompt(inputs: inputs.merge(context), limit: limit)
-                response = llm_chat(message: prompt, **request_options(operation: :synthesize_agenda))
-                text = response_text(response: response)
+                options = request_options(operation: :synthesize_agenda)
+                started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :millisecond)
+                log.debug do
+                  "action=synthesize_agenda status=dispatch prompt_bytes=#{prompt.bytesize} system_bytes=#{options[:system].bytesize} " \
+                    "max_output_tokens=#{options.dig(:tokens, :max) || :host} item_limit=#{limit}"
+                end
+                response = llm_chat(message: prompt, **options)
+                text = response_text(response: response, operation: :synthesize_agenda, started: started)
                 return :deferred unless text
 
-                parse_agenda_response(text, limit: limit)
+                items = parse_agenda_response(text, limit: limit)
+                log.debug { "action=synthesize_agenda items=#{Array(items).size} mechanical_fallback=#{items.nil?}" }
+                items
+              rescue StandardError => e
+                log.warn { "action=synthesize_agenda status=failed error_class=#{e.class}" }
+                raise
               end
 
               # Generate a narrative summary of the dream cycle for the journal.
@@ -75,21 +105,46 @@ module Legion
                 return unless available?
 
                 prompt = build_journal_prompt(results, phase_data)
-                response = llm_chat(message: prompt, **request_options(operation: :narrate_journal))
-                response_text(response: response)
+                options = request_options(operation: :narrate_journal)
+                started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :millisecond)
+                log.debug do
+                  "action=narrate_journal status=dispatch prompt_bytes=#{prompt.bytesize} system_bytes=#{options[:system].bytesize} " \
+                    "max_output_tokens=#{options.dig(:tokens, :max) || :host}"
+                end
+                response = llm_chat(message: prompt, **options)
+                response_text(response: response, operation: :narrate_journal, started: started)
+              rescue StandardError => e
+                log.warn { "action=narrate_journal status=failed error_class=#{e.class}" }
+                raise
               end
 
               def compact(sources:, limits:, **)
                 return unless available?
 
                 prompt = compaction_prompt(sources: sources, limits: limits)
-                return if limits[:prompt_bytes] && prompt.bytesize > limits[:prompt_bytes]
+                if limits[:prompt_bytes] && prompt.bytesize > limits[:prompt_bytes]
+                  log.warn { "action=compact_dreams status=rejected prompt_bytes=#{prompt.bytesize} limit=#{limits[:prompt_bytes]}" }
+                  return
+                end
 
                 options = request_options(operation: :compact_dreams)
                 options[:tokens] = { max: limits[:max_output_tokens] } if limits[:max_output_tokens]
-                text = response_text(response: llm_chat(message: prompt, **options))
+                started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :millisecond)
+                log.debug do
+                  "action=compact_dreams status=dispatch prompt_bytes=#{prompt.bytesize} system_bytes=#{options[:system].bytesize} " \
+                    "max_output_tokens=#{options.dig(:tokens, :max) || :host} sources=#{sources.size}"
+                end
+                response = llm_chat(message: prompt, **options)
+                text = response_text(response: response, operation: :compact_dreams, started: started)
                 return unless text
 
+                parse_compaction_response(text: text, limits: limits)
+              rescue StandardError => e
+                log.warn { "action=compact_dreams status=failed error_class=#{e.class}" }
+                raise
+              end
+
+              def parse_compaction_response(text:, limits:, **)
                 lines = text.lines.map(&:strip).reject(&:empty?)
                 return if lines.any? { |line| line.bytesize > limits[:summary_bytes] }
 
@@ -97,8 +152,10 @@ module Legion
                 return unless summaries.size.between?(1, limits[:max_summaries_per_batch])
                 return unless summaries.all? { |summary| summary && summary.bytesize <= limits[:summary_bytes] }
 
+                log.debug { "action=compact_dreams status=accepted lines=#{lines.size} distinct_summaries=#{summaries.size}" }
                 summaries
               end
+              private_class_method :parse_compaction_response
 
               # Older files preserve the model's spacing around the first pipe.
               def compaction_summary(line:, **)
@@ -143,7 +200,7 @@ module Legion
               end
               private_class_method :request_options
 
-              def response_text(response:)
+              def response_text(response:, operation:, started:)
                 # A partial reply may already contain a valid ITEM or CHECK.
                 # Only a completed assistant turn can advance a dream.
                 return unless response.is_a?(Legion::LLM::Inference::Response)
@@ -153,8 +210,15 @@ module Legion
                 text = response.message[:content]
                 return unless text.is_a?(String) && text.valid_encoding?
 
-                text = text.strip
-                text unless text.empty?
+                accepted = text.strip
+                accepted unless accepted.empty?
+              ensure
+                elapsed = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :millisecond) - started
+                if accepted && !accepted.empty?
+                  log.debug { "action=#{operation} status=completed response_bytes=#{accepted.bytesize} elapsed_ms=#{elapsed}" }
+                else
+                  log.warn { "action=#{operation} status=rejected reason=no_completed_text elapsed_ms=#{elapsed}" }
+                end
               end
               private_class_method :response_text
 
@@ -284,7 +348,13 @@ module Legion
                 packed = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.pack(groups: groups, budget: policy[:prompt_bytes])
                 raise ArgumentError, 'dream.context.prompt_bytes cannot fit the request' unless packed
 
-                json_dump(packed)
+                payload = json_dump(packed)
+                log.debug do
+                  "action=dream_prompt input=#{groups.transform_values(&:size)} admitted=#{packed.transform_values(&:size)} " \
+                    "evidence_categories=#{Array(packed[:evidence]).map { |row| row[:kind] }.tally} " \
+                    "data_bytes=#{payload.bytesize} budget_bytes=#{policy[:prompt_bytes]}"
+                end
+                payload
               end
               private_class_method :prompt_data
             end

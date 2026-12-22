@@ -8,7 +8,12 @@ module Legion
           module Actor
             class Maintenance < Legion::Extensions::Actors::Every
               def runner_class = Runners::Creativity
-              def runner_function = 'creative_tick'
+
+              def runner_function
+                log.debug { 'action=select_job function=creative_tick' }
+                'creative_tick'
+              end
+
               def time = 30
               def use_runner? = false
               def check_subtask? = false

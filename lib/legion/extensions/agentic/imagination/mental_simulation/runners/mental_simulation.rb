@@ -21,10 +21,11 @@ module Legion
                 sim = engine.create_simulation(label: label, domain: domain)
                 unless sim
                   max = Legion::Extensions::Agentic::Imagination.settings[:mental_simulation][:max_simulations]
+                  log.debug { "action=create_mental_simulation status=skipped reason=capacity limit=#{max}" }
                   return { success: false, error: :max_simulations_reached, max: max }
                 end
 
-                log.debug("[mental_simulation] created simulation id=#{sim.id[0..7]} label=#{label} domain=#{domain}")
+                log.debug { "[mental_simulation] created simulation id=#{sim.id[0..7]} label=#{label} domain=#{domain}" }
                 { simulation_id: sim.id, label: sim.label, domain: sim.domain, state: sim.state }
               end
 
@@ -42,7 +43,7 @@ module Legion
                   preconditions:     preconditions,
                   postconditions:    postconditions
                 )
-                log.debug("[mental_simulation] add_step sim=#{simulation_id[0..7]} action=#{action} result=#{result[:added]}")
+                log.debug { "[mental_simulation] add_step sim=#{simulation_id[0..7]} action=#{action} result=#{result[:added]}" }
                 result
               end
 
@@ -59,43 +60,43 @@ module Legion
 
               def abort_mental_simulation(simulation_id:, **)
                 result = engine.abort_simulation(simulation_id: simulation_id)
-                log.info("[mental_simulation] aborted sim=#{simulation_id[0..7]}")
+                log.info { "[mental_simulation] action=abort sim=#{simulation_id[0..7]} state=#{result[:state]} error=#{result[:error]}" }
                 result
               end
 
               def assess_mental_simulation(simulation_id:, **)
                 result = engine.assess_simulation(simulation_id: simulation_id)
-                log.debug("[mental_simulation] assessed sim=#{simulation_id[0..7]} steps=#{result[:step_count]}")
+                log.debug { "[mental_simulation] assessed sim=#{simulation_id[0..7]} steps=#{result[:step_count]}" }
                 result
               end
 
               def favorable_simulations_report(**)
                 sims = engine.favorable_simulations
-                log.debug("[mental_simulation] favorable count=#{sims.size}")
+                log.debug { "[mental_simulation] favorable count=#{sims.size}" }
                 { simulations: sims.map(&:to_h), count: sims.size }
               end
 
               def failed_simulations_report(**)
                 sims = engine.failed_simulations
-                log.debug("[mental_simulation] failed count=#{sims.size}")
+                log.debug { "[mental_simulation] failed count=#{sims.size}" }
                 { simulations: sims.map(&:to_h), count: sims.size }
               end
 
               def riskiest_simulations_report(limit: Legion::Extensions::Agentic::Imagination.settings[:mental_simulation][:report_limit], **)
                 sims = engine.riskiest_simulations(limit: limit)
-                log.debug("[mental_simulation] riskiest count=#{sims.size} limit=#{limit}")
+                log.debug { "[mental_simulation] riskiest count=#{sims.size} limit=#{limit}" }
                 { simulations: sims.map(&:to_h), count: sims.size }
               end
 
               def prune_completed(**)
                 pruned = engine.prune_simulations
-                log.debug("[mental_simulation] pruned #{pruned} completed simulations")
+                log.debug { "[mental_simulation] pruned #{pruned} completed simulations" }
                 { success: true, pruned: pruned }
               end
 
               def mental_simulation_stats(**)
                 stats = engine.to_h.except(:simulations)
-                log.debug("[mental_simulation] stats total=#{stats[:total_simulations]}")
+                log.debug { "[mental_simulation] stats total=#{stats[:total_simulations]}" }
                 stats
               end
 

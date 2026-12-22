@@ -7,6 +7,37 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnha
 
   let(:client) { Legion::Extensions::Agentic::Imagination::Dream::Client.new }
 
+  it 'reports the selected categories and actual prompt bytes while retaining the complete model input' do
+    lines = []
+    allow(described_class.log).to receive(:debug) { |&event| lines << event.call }
+    reply = 'Review the validation'
+    input = '選択した証拠'
+    payload = { evidence: [{ trace_type: :episodic, content_payload: input }], previous_narrations: ['Previous check'] }
+    bytes = nil
+    allow(llm).to receive(:chat) do |message:, **|
+      bytes = message.bytesize
+      expect(Legion::JSON.load(message.lines.last).dig(:evidence, 0, :evidence)).to eq(input)
+      dream_response(content: reply)
+    end
+    expect(described_class.narrate_journal(results: {}, phase_data: payload)).to eq(reply)
+    expect(lines).to include(a_string_including('action=dream_prompt', 'evidence_categories=', 'episodic', 'previous_narrations', 'data_bytes='))
+    expect(lines).to include(a_string_including("action=narrate_journal status=dispatch prompt_bytes=#{bytes} ", 'system_bytes='))
+    expect(lines).to include(a_string_matching(/action=narrate_journal status=completed response_bytes=#{reply.bytesize} elapsed_ms=\d+/))
+    expect(lines.join).not_to include(input)
+  end
+
+  it 'warns when a partial reflection is rejected and propagates a failed model call' do
+    warnings = []
+    allow(described_class.log).to receive(:warn) { |&event| warnings << event.call }
+    allow(llm).to receive(:chat).and_return(dream_response(content: 'unfinished', reason: :max_tokens))
+    expect(described_class.narrate_journal(results: {}, phase_data: {})).to be_nil
+    expect(warnings).to include(a_string_including('action=narrate_journal status=rejected', 'elapsed_ms='))
+    failure = IOError.new('unavailable')
+    allow(llm).to receive(:chat).and_raise(failure)
+    expect { described_class.narrate_journal(results: {}, phase_data: {}) }.to(raise_error { |error| expect(error).to equal(failure) })
+    expect(warnings).to include(a_string_including('action=narrate_journal status=failed error_class=IOError'))
+  end
+
   it 'turns a normal chat response into a stored agenda item' do
     expect(llm).to receive(:chat).with(
       hash_including(message: a_string_including('ITEM:'), system: described_class::DREAM_SYSTEM_PROMPT,

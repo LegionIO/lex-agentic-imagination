@@ -51,11 +51,17 @@ module Legion
 
               def run(traces:, **)
                 progress = { batches: 0, inputs: 0, summaries: 0 }
-                return progress.merge(status: :disabled) unless enabled?
+                unless enabled?
+                  log.debug { 'action=compact_history status=disabled' }
+                  return progress.merge(status: :disabled)
+                end
 
                 FileUtils.mkdir_p(@directory)
                 File.open(File.join(@directory, ".compact-#{@scope}.lock"), File::RDWR | File::CREAT | File::NOFOLLOW, 0o600) do |lock|
-                  return progress.merge(status: :busy) unless lock.flock(File::LOCK_EX | File::LOCK_NB)
+                  unless lock.flock(File::LOCK_EX | File::LOCK_NB)
+                    log.debug { 'action=compact_history status=busy' }
+                    return progress.merge(status: :busy)
+                  end
 
                   pending = sources(traces: traces)
                   return progress.merge(status: :deferred) if Legion::Settings[:client][:shutting_down]
@@ -68,13 +74,17 @@ module Legion
                     batch = limited_batch(pending: pending)
                     if batch.size < @limits[:min_batch_size]
                       status = batch.size < pending.size ? :prompt_too_small : :waiting
+                      log.warn { "action=compact_history status=prompt_too_small fitted=#{batch.size} pending=#{pending.size}" } if status == :prompt_too_small
                       return progress.merge(status: status)
                     end
 
                     summaries = Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnhancer.compact(
                       sources: batch.map(&:last), limits: @limits
                     )
-                    return progress.merge(status: :deferred) unless summaries
+                    unless summaries
+                      log.warn { "action=compact_history status=deferred reason=no_valid_summary batch_size=#{batch.size}" }
+                      return progress.merge(status: :deferred)
+                    end
 
                     commit!(cursor: batch.last.first, count: batch.size, summaries: summaries)
                     pending.shift(batch.size)
@@ -127,7 +137,10 @@ module Legion
                 journals = Legion::Extensions::Agentic::Imagination::Dream::Helpers::DreamJournal.pending(
                   scope: @scope, cursor: cursor, limit: capacity
                 )
-                (pending + journals).min_by(capacity, &:first)
+                log.debug { "action=select_compaction_sources agenda=#{pending.size} journals=#{journals.size} capacity=#{capacity} resumed=#{!cursor.nil?}" }
+                selected = (pending + journals).min_by(capacity, &:first)
+                log.debug { "action=compact_history pending=#{selected.size} batch_size=#{@limits[:batch_size]} min_batch=#{@limits[:min_batch_size]}" }
+                selected
               end
 
               def source(trace:, cursor:)
@@ -173,6 +186,7 @@ module Legion
                   file.close
                   File.rename(file.path, path)
                 end
+                log.info { "action=compact_batch status=committed inputs=#{count} summaries=#{summaries.size}" }
               end
             end
           end

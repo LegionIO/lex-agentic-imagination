@@ -8,7 +8,12 @@ module Legion
           module Actor
             class Decay < Legion::Extensions::Actors::Every
               def runner_class = Runners::CognitiveAurora
-              def runner_function = 'fade_all'
+
+              def runner_function
+                log.debug { 'action=select_job function=fade_all' }
+                'fade_all'
+              end
+
               def time = 60
               def use_runner? = false
               def check_subtask? = false

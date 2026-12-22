@@ -32,7 +32,12 @@ module Legion
 
                   @cycle_active = true
                 end
-                return { success: false, status: :deferred, reason: :cycle_active } unless admitted
+                unless admitted
+                  log.debug { 'action=execute_dream_cycle status=deferred reason=cycle_active' }
+                  return { success: false, status: :deferred, reason: :cycle_active }
+                end
+
+                started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :millisecond)
 
                 store = memory&.store
                 unless store
@@ -43,9 +48,13 @@ module Legion
 
                 if store.is_a?(Legion::Extensions::Agentic::Memory::Trace::Helpers::Store) && store.identity
                   discard_pending_flush!
+                  log.debug { 'action=execute_dream_cycle status=skipped reason=personal_store' }
                   return { success: false, status: :skipped, reason: :personal_store }
                 end
-                return retry_pending_flush(store: store) if @pending_flush
+                if @pending_flush
+                  log.info { "action=retry_pending_flush traces=#{@pending_flush[:ids].size}" }
+                  return retry_pending_flush(store: store)
+                end
 
                 # A cache store may have been populated by another runner.
                 store.reload if store.is_a?(Legion::Extensions::Agentic::Memory::Trace::Helpers::CacheStore)
@@ -54,8 +63,12 @@ module Legion
                 draft = Legion::Extensions::Agentic::Imagination::Dream::Helpers::DreamStore.new
                 draft.agenda.concat(prior.agenda)
                 run_phases(store: store, data: {}, dreams: draft, pending: prior)
+              rescue StandardError => e
+                log.warn { "action=execute_dream_cycle status=failed error_class=#{e.class} pending_flush=#{!@pending_flush.nil?}" }
+                raise
               ensure
                 ADMISSION_LOCK.synchronize { @cycle_active = false } if admitted
+                log.debug { "action=execute_dream_cycle elapsed_ms=#{::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :millisecond) - started}" } if started
               end
 
               def run_phases(store:, data:, dreams:, pending:, **)
@@ -68,11 +81,19 @@ module Legion
                   Legion::Extensions::Agentic::Imagination::Dream::Helpers::Constants::DREAM_CYCLE_PHASES.each do |phase|
                     break if Legion::Settings[:client][:shutting_down]
 
-                    log.debug("[dream] starting phase: #{phase}")
+                    started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :millisecond)
+                    log.debug { "action=dream_phase phase=#{phase} status=started" }
                     results[phase] = public_send(:"phase_#{phase}", store: store, data: data, dreams: dreams, pending: pending)
-                    return { success: false, status: :failed, phase: phase, phases: results } if results[phase].key?(:error)
+                    if results[phase].key?(:error)
+                      log.warn { "action=dream_phase phase=#{phase} status=failed" }
+                      return { success: false, status: :failed, phase: phase, phases: results }
+                    end
 
                     committed = true if phase == :consolidation_commit
+                    log.debug do
+                      "action=dream_phase phase=#{phase} status=#{results[phase].fetch(:status, :completed)} " \
+                        "elapsed_ms=#{::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :millisecond) - started}"
+                    end
                     break if Legion::Settings[:client][:shutting_down]
 
                     if phase == :memory_audit && data[:compact] && dreams.agenda.empty?
@@ -85,6 +106,7 @@ module Legion
                     break if Legion::Settings[:client][:shutting_down]
                     next unless reflection[:status] == :deferred
 
+                    log.warn { "action=prepare_journal status=deferred reason=#{reflection.fetch(:reason, :agenda_deferred)}" }
                     store.flush
                     return reflection.merge(success: false, phases: results)
                   end
@@ -111,6 +133,7 @@ module Legion
                 initial_strength = Legion::Extensions::Agentic::Memory.settings[:trace][:starting_strengths][:episodic]
                 # Memory's Decay and TierMigration actors own maintenance.
                 traces = store.all_traces
+                log.debug { "action=memory_audit traces=#{traces.size} categories=#{traces.map { |trace| trace[:trace_type] }.tally}" }
                 candidates = traces.select do |t|
                   t[:trace_type] == :episodic &&
                     t[:reinforcement_count] >= dream[:consolidation_candidate_threshold] &&
@@ -125,7 +148,7 @@ module Legion
                 unresolved = traces.select { |trace| unresolved_trace?(trace: trace, thresholds: dream[:unresolved]) }
                 select_context!(store: store, data: data, traces: traces, unresolved: unresolved)
 
-                log.debug("[dream] memory_audit: maintenance=background candidates=#{candidates.size} unresolved=#{unresolved.size}")
+                log.debug { "[dream] memory_audit: maintenance=background candidates=#{candidates.size} unresolved=#{unresolved.size}" }
                 {
                   maintenance:              :background,
                   decayed:                  0,
@@ -140,6 +163,7 @@ module Legion
                 start_trace = Legion::Extensions::Agentic::Imagination::Dream::Helpers::AssociationWalker.select_start_trace(store: store)
 
                 unless start_trace
+                  log.debug { 'action=association_walk status=skipped reason=no_start_trace' }
                   data[:walk_results] = []
                   return { walk_results: [], start_trace: nil }
                 end
@@ -159,7 +183,7 @@ module Legion
                 end
 
                 data[:walk_results] = results
-                log.debug("[dream] association_walk: start=#{start_trace[:trace_id][0..7]} results=#{results.size}")
+                log.debug { "[dream] association_walk: start=#{start_trace[:trace_id][0..7]} results=#{results.size}" }
                 { walk_results: results, start_trace: start_trace[:trace_id] }
               end
 
@@ -189,8 +213,10 @@ module Legion
 
                 data[:contradictions] = resolutions
                 resolved_count = resolutions.count { |r| r[:resolution] == :resolved }
-                log.debug("[dream] contradiction_resolution: detected=#{detected.size} " \
-                          "resolved=#{resolved_count} llm=#{use_llm}")
+                log.debug do
+                  "[dream] contradiction_resolution: detected=#{detected.size} " \
+                    "resolved=#{resolved_count} llm=#{use_llm}"
+                end
                 { detected: detected.size, resolutions: resolutions }
               end
 
@@ -207,18 +233,23 @@ module Legion
                   trend:          result[:trend]
                 )
                 data[:entropy] = result
-                log.debug("[dream] identity_entropy: #{result[:classification]} trend=#{result[:trend]}")
+                log.debug { "[dream] identity_entropy: #{result[:classification]} trend=#{result[:trend]}" }
                 result
               end
 
               def phase_agenda_formation(data: phase_data, dreams: dream_store, pending: dreams, **)
                 dreams.expire_stale!
-                return { agenda_items: dreams.agenda.size } if pending.pending_writes?
-                return { agenda_items: dreams.agenda.size } if data[:compact] && !dreams.agenda.empty?
+                if pending.pending_writes? || (data[:compact] && !dreams.agenda.empty?)
+                  log.debug { "action=agenda_formation status=reused agenda_items=#{dreams.agenda.size} pending_writes=#{pending.pending_writes?}" }
+                  return { agenda_items: dreams.agenda.size }
+                end
 
                 capacity = Legion::Extensions::Agentic::Imagination.settings[:dream][:agenda_max_items]
                 remaining = capacity - dreams.agenda.size
-                return { agenda_items: dreams.agenda.size } unless remaining.positive?
+                unless remaining.positive?
+                  log.debug { "action=agenda_formation status=skipped reason=full capacity=#{capacity}" }
+                  return { agenda_items: dreams.agenda.size }
+                end
 
                 unresolved = data[:unresolved_traces] || []
                 contradictions = data[:contradictions] || []
@@ -237,7 +268,10 @@ module Legion
                           )
                         end
 
-                return { status: :deferred, agenda_items: dreams.agenda.size } if items == :deferred || Legion::Settings[:client][:shutting_down]
+                if items == :deferred || Legion::Settings[:client][:shutting_down]
+                  log.debug { 'action=agenda_formation status=deferred' }
+                  return { status: :deferred, agenda_items: dreams.agenda.size }
+                end
 
                 synthesized = !items.nil?
                 # Mechanical fallback
@@ -255,7 +289,10 @@ module Legion
                   dreams.add_agenda_item(type: item[:type], content: item[:content], weight: item[:weight])
                 end
                 count = dreams.agenda.size
-                log.debug("[dream] agenda_formation: #{count} items (llm=#{synthesized}) architectural_gaps=#{gaps.size}")
+                log.info do
+                  "action=agenda_formation status=prepared agenda_items=#{count} model=#{synthesized} " \
+                    "architectural_gaps=#{gaps.size}"
+                end
                 { agenda_items: count }
               end
 
@@ -278,7 +315,10 @@ module Legion
                 end
                 store.flush
                 pending.acknowledge!(items: snapshot.first(accepted.size))
-                return { traces_written: accepted.size, dream_store_cleared: false, error: :trace_write_failed } if accepted.size < snapshot.size
+                if accepted.size < snapshot.size
+                  log.warn { "action=consolidation_commit status=partial staged=#{snapshot.size} accepted=#{accepted.size}" }
+                  return { traces_written: accepted.size, dream_store_cleared: false, error: :trace_write_failed }
+                end
 
                 # A proposed check cannot resolve its source observation.
                 dreams.clear unless dreams.equal?(pending) && !dreams.agenda.empty?
@@ -290,7 +330,7 @@ module Legion
                 return { status: :skipped, reason: :apollo_unavailable } unless defined?(Legion::Extensions::Apollo::Runners::Knowledge)
 
                 promoted = promote_novel_associations(store: store, data: data) + promote_resolved_contradictions(data: data)
-                log.debug("[dream] knowledge_promotion: promoted=#{promoted}")
+                log.debug { "[dream] knowledge_promotion: promoted=#{promoted}" }
                 { promoted: promoted }
               end
 
@@ -299,7 +339,7 @@ module Legion
 
                 result = Legion::Extensions::Agentic::Self::Reflection::Client.new.reflect(tick_results: data)
                 data[:dream_health] = result[:cognitive_health]
-                log.debug("[dream] dream_reflection: health=#{result[:cognitive_health]} reflections=#{result[:reflections_generated]}")
+                log.debug { "[dream] dream_reflection: health=#{result[:cognitive_health]} reflections=#{result[:reflections_generated]}" }
                 result
               end
 
@@ -307,7 +347,7 @@ module Legion
                 return { status: :skipped, reason: :extension_not_loaded } unless defined?(Legion::Extensions::Agentic::Language::Narrator::Client)
 
                 result = Legion::Extensions::Agentic::Language::Narrator::Client.new.narrate(tick_results: data, cognitive_state: { source: :dream })
-                log.debug("[dream] dream_narration: mood=#{result[:mood]}")
+                log.debug { "[dream] dream_narration: mood=#{result[:mood]}" }
                 result
               end
 
@@ -332,6 +372,7 @@ module Legion
               def retry_pending_flush(store:)
                 receipt = @pending_flush
                 unless pending_flush_current?(store: store, receipt: receipt)
+                  log.warn { "action=retry_pending_flush status=skipped reason=stale_agenda traces=#{receipt[:ids].size}" }
                   discard_pending_flush!
                   return { success: false, status: :skipped, reason: :stale_agenda }
                 end
@@ -341,6 +382,7 @@ module Legion
                 results = { consolidation_commit: { traces_written: receipt[:ids].size, dream_store_cleared: true, recovered: true } }
                 data = { journal_scope: receipt[:scope], signatures: receipt[:signatures], journal_narrative: nil }
                 checkpoint_journal!(results: results, phase_data: data, interrupted: false)
+                log.info { "action=retry_pending_flush status=recovered traces=#{receipt[:ids].size}" }
                 return shutdown_result(phases: results) if Legion::Settings[:client][:shutting_down]
 
                 { success: true, status: :completed, phases: results }
@@ -427,7 +469,10 @@ module Legion
                 selection = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.select(
                   traces: traces, unresolved: unresolved, history: history
                 )
-                raise ArgumentError, 'dream.context.prompt_bytes cannot fit the selected evidence' if selection[:prompt_too_small]
+                if selection[:prompt_too_small]
+                  log.warn { 'action=select_context status=rejected reason=prompt_too_small' }
+                  raise ArgumentError, 'dream.context.prompt_bytes cannot fit the selected evidence'
+                end
 
                 data.merge!(selection)
                 data[:journal_scope] = scope
@@ -437,7 +482,8 @@ module Legion
                   payload.is_a?(Hash) && payload[:dream_agenda]
                 end)
                 log.info("[dream] context selected=#{selection[:evidence].size} new=#{selection[:new_evidence_count]} " \
-                         "prior_narrations=#{selection[:previous_narrations].size} partner_signals=#{selection[:partner_context].size}")
+                         "prior_cycles=#{history.size} prior_narrations=#{selection[:previous_narrations].size} " \
+                         "partner_signals=#{selection[:partner_context].size} summaries=#{data[:compactions].size} compact=#{data[:compact]}")
               end
 
               def compact_history(store:, results:, scope:, **)

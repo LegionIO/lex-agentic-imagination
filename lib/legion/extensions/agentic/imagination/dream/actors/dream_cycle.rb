@@ -15,7 +15,10 @@ module Legion
 
               def time(**) = Legion::Extensions::Agentic::Imagination.settings[:dream][:cycle_interval]
 
-              def function = :execute_dream_cycle
+              def function
+                log.debug { 'action=select_job function=execute_dream_cycle' }
+                :execute_dream_cycle
+              end
             end
           end
         end

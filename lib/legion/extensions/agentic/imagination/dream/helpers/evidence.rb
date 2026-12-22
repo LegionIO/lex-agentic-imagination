@@ -3,6 +3,7 @@
 require 'date'
 require 'digest/sha2'
 require 'legion/json/helper'
+require 'legion/logging/helper'
 require 'legion/extensions/agentic/imagination/settings'
 
 module Legion
@@ -13,6 +14,7 @@ module Legion
           module Helpers
             module Evidence
               extend Legion::JSON::Helper
+              extend Legion::Logging::Helper
 
               # Only projections visible in the current public trace store belong in
               # the background journal. Personal records use GAIA's scoped narrator.
@@ -39,13 +41,14 @@ module Legion
                   narratives, signatures = narration_context(history: history, limit: config[:history_limit])
                   groups = { evidence: chosen, partner_context: interests, previous_narrations: narratives }
                   packed = pack(groups: groups, budget: config[:prompt_bytes], lock_evidence: false) { |row| row[:bytes] }
-                  selection = admitted_selection(packed: packed || {}, open_ids: open_ids, seen: seen)
+                  selection = admitted_selection(packed: packed || {}, open_ids: open_ids, seen: seen, history: history)
                   selection[:narration_signatures] = signatures
                   if selection[:new_evidence_count].zero?
                     unseen = oversized || chosen.any? { |row| !seen.key?(row[:signature]) } ||
                              (interests - selection[:partner_context]).any? { |text| !seen.key?(Digest::SHA256.hexdigest(normalize(text: text))) }
                     selection[:prompt_too_small] = true if !packed || unseen
                   end
+                  log.debug { "action=select_evidence traces=#{traces.size} selection_window=#{window.size} oversized=#{oversized}" }
                   selection
                 end
 
@@ -140,19 +143,26 @@ module Legion
                   [recent.map { |entry| entry[:narrative] }, signatures]
                 end
 
-                def admitted_selection(packed:, open_ids:, seen:)
+                def admitted_selection(packed:, open_ids:, seen:, history:)
                   admitted = Array(packed[:evidence])
                   selected = admitted.map { |row| row[:trace] }
                   partners = Array(packed[:partner_context])
                   signatures = admitted.map { |row| row[:signature] }
                   signatures.concat(partners.map { |text| Digest::SHA256.hexdigest(normalize(text: text)) }).uniq!
+                  new_count = signatures.count { |key| !seen.key?(key) }
+                  log.debug do
+                    prior = history.reverse_each.map { |entry| entry[:narrative] }
+                    offsets = Array(packed[:previous_narrations]).map { |text| prior.index(text) + 1 }
+                    "action=select_evidence unresolved=#{open_ids.size} admitted=#{selected.size} new=#{new_count} " \
+                      "prior_cycles=#{history.size} prior_offsets=#{offsets} partner_cues=#{partners.size}"
+                  end
                   {
                     evidence:            selected,
                     unresolved_traces:   selected.select { |trace| open_ids.include?(trace[:trace_id]) },
                     signatures:          signatures,
                     partner_context:     partners,
                     previous_narrations: Array(packed[:previous_narrations]),
-                    new_evidence_count:  signatures.count { |key| !seen.key?(key) }
+                    new_evidence_count:  new_count
                   }
                 end
 
@@ -214,6 +224,7 @@ module Legion
 
                     floor = retain!(chosen: chosen, row: row, limit: limit)
                   end
+                  log.debug { "action=rank_evidence candidates=#{ordered.size} unique=#{chosen.size} limit=#{limit} oversized=#{oversized}" }
                   [ranked_batch(chosen: chosen, seen: seen, config: config), oversized]
                 end
 

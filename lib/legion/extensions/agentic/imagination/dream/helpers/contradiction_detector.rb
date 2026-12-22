@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'legion/logging/helper'
 require 'legion/extensions/agentic/imagination/settings'
 
 module Legion
@@ -9,6 +10,8 @@ module Legion
         module Dream
           module Helpers
             module ContradictionDetector
+              extend Legion::Logging::Helper
+
               SCANNABLE_TYPES = %i[trust semantic].freeze
 
               module_function
@@ -36,12 +39,16 @@ module Legion
                   end
                 end
 
+                log.debug { "action=detect_contradictions traces=#{traces.size} groups=#{domain_groups.size} pairs=#{contradictions.size}" }
                 contradictions
               end
 
               def resolve(trace_ids:, store:, strategy: Legion::Extensions::Agentic::Imagination.settings[:dream][:contradiction_resolution_strategy],
                           verdict: nil, **)
-                return verdict if verdict && verdict[:resolution] == :unresolvable
+                if verdict && verdict[:resolution] == :unresolvable
+                  log.debug { 'action=resolve_contradiction source=model status=unresolvable' }
+                  return verdict
+                end
 
                 trace_a, trace_b = trace_ids.map { |id| store.trace(trace_id: id) }
                 return { resolution: :unresolvable, trace_ids: trace_ids } unless trace_a && trace_b
@@ -67,6 +74,7 @@ module Legion
                 store.write_trace(trace: winner)
                 store.write_trace(trace: loser)
 
+                log.debug { "action=resolve_contradiction source=#{verdict ? :model : :mechanical} status=resolved strategy=#{strategy}" }
                 verdict || { resolution: :resolved, winner_id: winner[:trace_id], loser_id: loser[:trace_id] }
               end
 
