@@ -5,6 +5,7 @@
 ## [0.1.18] - 2026-12-22
 
 ### Fixed
+- Disable MCP tool discovery by default on the Imagination extension. Hosts that inherit the parent policy apply it to nested runners while keeping scheduled jobs and local clients available.
 - Read compacted questions, checks and conflicts with any spacing around the first pipe. Preserve existing files and apply the summary byte limit before and after formatting new lines.
 - Count distinct summaries in each batch and in the recent context shared by the agenda and journal. Repeated lines leave room for other checks.
 - Keep distinct prior reflections in chronological order. Record an exact repeat as a journal notice while retaining the new evidence and its signatures. Exclude the notice from later prompts and compaction.

@@ -8,6 +8,10 @@ Domain consolidation gem for imagination, creativity, and offline simulation. Bu
 **Version**: 0.1.18
 **Namespace**: `Legion::Extensions::Agentic::Imagination`
 
+Imagination disables remote invocation and MCP tool discovery at the extension
+root. Hosts that support parent policy inheritance apply this default to
+nested runners in the same gem. Local clients and scheduled jobs still run.
+
 ## Sub-Modules
 
 | Sub-Module | Source Gem | Purpose |
