@@ -8,6 +8,7 @@
 - Read compacted questions, checks and conflicts with any spacing around the first pipe. Preserve existing files and apply the summary byte limit before and after formatting new lines.
 - Count distinct summaries in each batch and in the recent context shared by the agenda and journal. Repeated lines leave room for other checks.
 - Keep distinct prior reflections in chronological order. Record an exact repeat as a journal notice while retaining the new evidence and its signatures. Exclude the notice from later prompts and compaction.
+- Accept model text only from completed assistant turns without tool calls. Defer incomplete agendas, journal entries and compaction batches so a partial reply cannot advance the checkpoint.
 
 ## [0.1.17] - 2026-12-21
 

@@ -2,14 +2,13 @@
 
 require 'tmpdir'
 require 'legion/json'
+require_relative 'dream_responses'
 
 RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence do
   let(:now) { Time.utc(2026, 12, 1) }
   let(:store) { Legion::Extensions::Agentic::Memory::Trace::Helpers::Store.new }
   let(:journal) { Legion::Extensions::Agentic::Imagination::Dream::Helpers::DreamJournal }
   let(:prompts) { [] }
-  let(:llm) { Module.new }
-  let(:result) { Struct.new(:message) }
 
   def trace(id:, content:, age: 0, **extra)
     {
@@ -250,6 +249,8 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidenc
   end
 
   describe 'scheduled dream prompts' do
+    include_context 'dream inference'
+
     around do |example|
       Dir.mktmpdir('dream') do |dir|
         @directory = dir
@@ -259,9 +260,6 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidenc
     end
 
     before do
-      stub_const('Legion::LLM', llm)
-      stub_const('Legion::LLM::LLMError', Class.new(StandardError))
-      allow(llm).to receive(:started?).and_return(true)
       allow(llm).to receive(:chat) do |message:, caller:, system:, tools:, tool_choice:, debate:, tokens:, **options|
         expect(options.slice(:provider, :instance, :model, :tier).compact).to be_empty
         expect(system).to include('Earlier narrations')
@@ -272,7 +270,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidenc
         op = caller[:operation]
         prompts << [op, Legion::JSON.load(message.lines.last)]
         reply = op == :synthesize_agenda ? 'ITEM: curious | 0.6 | Compare the two readings' : "Reflection #{prompts.length}"
-        result.new({ content: reply })
+        dream_response(content: reply)
       end
     end
 
@@ -302,7 +300,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidenc
                  summary, 'ITEM: curious | 0.8 | Examinar el archivo.', fresh]
       allow(llm).to receive(:chat) do |message:, caller:, **|
         prompts << [caller[:operation], Legion::JSON.load(message.lines.last)]
-        result.new({ content: replies.shift })
+        dream_response(content: replies.shift)
       end
       scope = journal.scope(partition: store.partition_id)
       observations = ['El lector anterior falló.', 'El lector nuevo también falló.']
@@ -338,7 +336,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidenc
       seed(payload: 'New observation')
       allow(llm).to receive(:chat) do |message:, caller:, **|
         prompts << [caller[:operation], Legion::JSON.load(message.lines.last)]
-        result.new({ content: caller[:operation] == :synthesize_agenda ? 'ITEM: curious | 0.6 | Check the reader.' : earlier })
+        dream_response(content: caller[:operation] == :synthesize_agenda ? 'ITEM: curious | 0.6 | Check the reader.' : earlier)
       end
       with_policy(prompt_bytes: 240) { expect(fresh_client.execute_dream_cycle[:status]).to eq(:completed) }
       expect(prompts.map(&:first)).to eq(%i[synthesize_agenda narrate_journal])
@@ -416,7 +414,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidenc
       expect(Dir.children(@directory)).to be_empty
       allow(llm).to receive(:chat) do |message:, caller:, **|
         prompts << [caller[:operation], Legion::JSON.load(message.lines.last)]
-        result.new({ content: 'A valid reflection.' })
+        dream_response(content: 'A valid reflection.')
       end
       fresh_client.execute_dream_cycle
       expect(prompts.map(&:first)).to eq(%i[synthesize_agenda narrate_journal])
@@ -435,7 +433,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidenc
         raise failure if attempts == 2
 
         text = caller[:operation] == :synthesize_agenda ? 'ITEM: curious | 0.6 | Check the result' : 'The check is still pending.'
-        result.new({ content: text })
+        dream_response(content: text)
       end
       expect { client.execute_dream_cycle }.to(raise_error { |raised| expect(raised).to equal(failure) })
       expect(client.dream_store.agenda).to eq(prior)
@@ -448,9 +446,36 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidenc
       expect(attempts).to eq(4)
     end
 
+    [:error, :max_tokens, :content_filter, :tool_use, nil].each do |reason|
+      it "defers the agenda and journal on #{reason.inspect} and commits once on a completed retry" do
+        seed(payload: 'Confirm the failing step')
+        agenda = dream_response(content: 'ITEM: curious | 0.5 | Verify the change.', reason: :stop_sequence)
+        replies = [
+          dream_response(content: 'ITEM: curious | 0.5 | Partial check', reason: reason),
+          agenda, dream_response(content: 'Partial reflection', reason: reason),
+          agenda, dream_response(content: 'A complete reflection.', reason: :stop_sequence)
+        ]
+        allow(llm).to receive(:chat) do |caller:, **|
+          prompts << caller[:operation]
+          replies.shift
+        end
+        2.times do
+          expect(fresh_client.execute_dream_cycle).to include(success: false, status: :deferred)
+          expect(store.count).to eq(1)
+          expect(Dir.children(@directory)).to be_empty
+        end
+        expect(fresh_client.execute_dream_cycle).to include(success: true, status: :completed)
+        expect(prompts).to eq(%i[synthesize_agenda synthesize_agenda narrate_journal synthesize_agenda narrate_journal])
+        checks = store.all_traces.select { |row| row[:trace_type] == :semantic }
+        expect(checks.map { |row| row.dig(:content_payload, :description) }).to eq(['Verify the change.'])
+        entries = journal.recent(scope: journal.scope(partition: store.partition_id))
+        expect(entries).to contain_exactly(include(narrative: 'A complete reflection.'))
+      end
+    end
+
     it 'does not turn an empty journal response into reviewed evidence' do
       seed(payload: 'Confirm the failing step')
-      allow(llm).to receive(:chat).and_return(result.new({ content: 'ITEM: curious | 0.5 | Find the step' }), result.new({ content: '' }))
+      allow(llm).to receive(:chat).and_return(dream_response(content: 'ITEM: curious | 0.5 | Find the step'), dream_response(content: ''))
       expect(fresh_client.execute_dream_cycle).to include(success: false, status: :deferred, reason: :empty_journal)
       expect(store.count).to eq(1)
       expect(Dir.children(@directory)).to be_empty
@@ -483,7 +508,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidenc
         allow(llm).to receive(:chat) do |caller:, **|
           expect(caller[:operation]).to eq(:synthesize_agenda)
           Legion::Settings[:client][:shutting_down] = true
-          result.new({ content: 'ITEM: curious | 0.8 | Repeat the read' })
+          dream_response(content: 'ITEM: curious | 0.8 | Repeat the read')
         end
         response = fresh_client.execute_dream_cycle
         expect(response).to include(status: :deferred, reason: :shutting_down)
@@ -494,7 +519,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidenc
       ensure
         Legion::Settings[:client].replace(before_stop)
       end
-      allow(llm).to receive(:chat).and_return(result.new({ content: 'A fresh reflection' }))
+      allow(llm).to receive(:chat).and_return(dream_response(content: 'A fresh reflection'))
       expect(fresh_client.execute_dream_cycle[:status]).to eq(:completed)
       expect(Dir.children(@directory).size).to eq(1)
     end

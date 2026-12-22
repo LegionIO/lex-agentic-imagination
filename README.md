@@ -62,11 +62,17 @@ task generation enabled and relationship checks disabled. The job engine
 emits `task.failed` for failures. It records `task.exception` for a raised
 exception when Data is connected and the function is registered.
 
-All four dream operations use `Legion::LLM::Helper#llm_chat` with tools and
-debate disabled. Routing and provider errors propagate to the caller. The
-cycle requests journal narration before writing agenda traces. If a requested
-agenda or narration returns no text, the cycle defers without marking the
-evidence as reviewed. Pending items take priority over compaction on retry.
+All four dream operations use `Legion::LLM::Helper#llm_chat` and request
+plain text with tools and debate disabled. Routing and provider errors
+propagate to the caller. The cycle requests journal narration before writing
+agenda traces. It accepts
+assistant text only when the response has no tool calls and its stop reason
+is `end_turn` or `stop_sequence`. A partial or empty agenda or journal reply
+defers the cycle without marking evidence as reviewed. An incomplete
+compaction reply leaves that batch pending, even when a line already looks
+complete. Earlier committed batches keep their checkpoints. Pending items
+take priority over compaction on retry.
+
 When the service is offline or a completed reply has no usable suggestions,
 the cycle derives items from memory and phase results.
 

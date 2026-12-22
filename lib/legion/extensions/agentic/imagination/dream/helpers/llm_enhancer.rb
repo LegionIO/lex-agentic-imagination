@@ -4,6 +4,7 @@ require 'legion/json'
 require 'legion/json/helper'
 require 'legion/logging/helper'
 require 'legion/llm'
+require 'legion/llm/inference/response'
 require 'legion/extensions/agentic/imagination/version'
 require 'legion/extensions/agentic/imagination/settings'
 require 'legion/extensions/agentic/imagination/dream/helpers/constants'
@@ -143,8 +144,17 @@ module Legion
               private_class_method :request_options
 
               def response_text(response:)
-                text = response&.message&.dig(:content)
-                text.strip if text.is_a?(String) && !text.strip.empty?
+                # A partial reply may already contain a valid ITEM or CHECK.
+                # Only a completed assistant turn can advance a dream.
+                return unless response.is_a?(Legion::LLM::Inference::Response)
+                return unless response.stop.is_a?(Hash) && %i[end_turn stop_sequence].include?(response.stop[:reason])
+                return unless response.tools == [] && response.message.is_a?(Hash) && response.message[:role] == :assistant
+
+                text = response.message[:content]
+                return unless text.is_a?(String) && text.valid_encoding?
+
+                text = text.strip
+                text unless text.empty?
               end
               private_class_method :response_text
 
