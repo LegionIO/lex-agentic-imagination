@@ -64,8 +64,36 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Compact
     expect(inputs.flat_map { |row| row[:sources] }).to eq(rows.map { |row| row.dig(:content_payload, :description) })
     expect(rows).to eq(original)
     expect(Dir.glob(File.join(@directory, 'compact-*.md')).size).to eq(48)
-    expect(described_class.new(scope: scope).recent.size).to eq(3)
+    expect(described_class.new(scope: scope).recent).to eq(reply.lines(chomp: true))
     expect(described_class.new(scope: 'b' * 64).recent).to be_empty
+  end
+
+  it 'round-trips distinct summaries across spacing variants and preserves the original wording' do
+    text = "QUESTION|¿Qué cambió?\nCHECK\t| Read A | B.\nCHECK |Read A | B.\nCONFLICT  |  結果が違う"
+    allow(llm).to receive(:chat).and_return(response.new({ content: text }))
+    expected = ['QUESTION | ¿Qué cambió?', 'CHECK | Read A | B.', 'CONFLICT | 結果が違う']
+    rows = notes(count: 8)
+    expect(run_cycle(rows: rows)).to eq(status: :compacted, inputs: 8, batches: 1, summaries: 3)
+    path = Dir.glob(File.join(@directory, 'compact-*.md')).fetch(0)
+    expect(File.readlines(path, chomp: true).grep(/\A- /)).to eq(expected.map { |line| "- #{line}" })
+    expect(described_class.new(scope: scope).recent).to eq(expected)
+    expect(run_cycle(rows: rows)).to include(status: :current)
+    expect(llm).to have_received(:chat).once
+  end
+
+  it 'keeps the batch pending if the original or formatted summary exceeds the byte limit' do
+    rows = notes(count: 2)
+    summary = 'CHECK | é'
+    allow(llm).to receive(:chat).and_return(response.new({ content: 'CHECK   | é' }), response.new({ content: 'CHECK|é' }))
+    [[summary.bytesize, :deferred], [summary.bytesize - 1, :deferred], [summary.bytesize, :compacted]].each do |limit, status|
+      policy = { compaction: { summary_bytes: limit } }
+      Legion::Settings.with_overlay(extensions: { agentic: { imagination: { dream: policy } } }) do
+        expect(run_cycle(rows: rows)).to include(status: status)
+      end
+    end
+    expect(llm).to have_received(:chat).exactly(3).times
+    expect(described_class.new(scope: scope).recent).to eq([summary])
+    expect(run_cycle(rows: rows)).to include(status: :current)
   end
 
   it 'submits complete multilingual sources without a route or token override' do

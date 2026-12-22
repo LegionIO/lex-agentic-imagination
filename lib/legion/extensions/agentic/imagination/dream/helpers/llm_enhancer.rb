@@ -89,11 +89,20 @@ module Legion
                 text = response_text(response: llm_chat(message: prompt, **options))
                 return unless text
 
-                lines = text.lines.map(&:strip).reject(&:empty?).uniq
-                return if lines.empty? || lines.size > limits[:max_summaries_per_batch]
-                return unless lines.all? { |line| line.bytesize <= limits[:summary_bytes] && line.match?(/\A(?:QUESTION|CHECK|CONFLICT)\s*\|\s*\S/) }
+                lines = text.lines.map(&:strip).reject(&:empty?)
+                return if lines.any? { |line| line.bytesize > limits[:summary_bytes] }
 
-                lines
+                summaries = lines.map { |line| compaction_summary(line: line) }.uniq
+                return unless summaries.size.between?(1, limits[:max_summaries_per_batch])
+                return unless summaries.all? { |summary| summary && summary.bytesize <= limits[:summary_bytes] }
+
+                summaries
+              end
+
+              # Older files preserve the model's spacing around the first pipe.
+              def compaction_summary(line:, **)
+                match = line.match(/\A(QUESTION|CHECK|CONFLICT)\s*\|\s*(\S.*)\z/)
+                "#{match[1]} | #{match[2]}" if match
               end
 
               def compaction_prompt(sources:, limits:, **)

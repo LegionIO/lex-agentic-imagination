@@ -281,6 +281,23 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidenc
       end
     end
 
+    it 'uses distinct summaries from older files in both prompts without rewriting the originals' do
+      scope = journal.scope(partition: store.partition_id)
+      older = File.join(@directory, "compact-#{scope}-20260101_000000_000000-#{'a' * 64}.md")
+      newer = File.join(@directory, "compact-#{scope}-20260102_000000_000000-#{'b' * 64}.md")
+      original = "- CHECK | Compare readers.\n- QUESTION|What changed?\n- CHECK | Check the cache.\n"
+      latest = "- UNKNOWN | Ignore.\n- CHECK|Compare readers.\n- CHECK  | Compare readers.\n- CONFLICT |\n- CONFLICT\t|Different dates.\n"
+      File.write(older, original)
+      File.write(newer, latest)
+      seed(payload: 'The old reader failed.')
+      expect(fresh_client.execute_dream_cycle[:status]).to eq(:completed)
+      expect(prompts.map(&:first)).to eq(%i[synthesize_agenda narrate_journal])
+      summaries = ['CHECK | Compare readers.', 'CONFLICT | Different dates.', 'QUESTION | What changed?']
+      expect(prompts.map(&:last)).to all(include(previous_summaries: summaries))
+      expect(File.read(older)).to eq(original)
+      expect(File.read(newer)).to eq(latest)
+    end
+
     it 'delivers all 64 observations intact across fresh clients when their combined JSON exceeds the budget' do
       content = "界\"\n" * 4000
       notes = Array.new(64) { |i| "record #{i} #{content}end #{i}" }

@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.1.18] - 2026-12-22
+
+### Fixed
+- Read compacted questions, checks and conflicts with any spacing around the first pipe. Preserve existing files and apply the summary byte limit before and after formatting new lines.
+- Count distinct summaries in each batch and in the recent context shared by the agenda and journal. Repeated lines leave room for other checks.
+
 ## [0.1.17] - 2026-12-21
 
 ### Fixed

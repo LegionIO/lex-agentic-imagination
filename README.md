@@ -5,7 +5,7 @@ Domain consolidation gem for imagination, creativity, and offline simulation. Bu
 ## Overview
 
 **Gem**: `lex-agentic-imagination`
-**Version**: 0.1.17
+**Version**: 0.1.18
 **Namespace**: `Legion::Extensions::Agentic::Imagination`
 
 ## Sub-Modules
@@ -207,6 +207,13 @@ eligible for later cycles. If no new record can fit, the cycle reports a
 size error. Increase `context.prompt_bytes` or set `context.trace_bytes` to
 limit individual excerpts. This budget excludes the prompt instructions.
 
+Imagination 0.1.18 reads existing summary files without rewriting them.
+It accepts tabs, spaces or no whitespace around the first pipe and saves new
+lines as `CHECK | Compare readers.`, `QUESTION | What changed?` or
+`CONFLICT | The dates differ.` Additional pipes in the text stay intact.
+Both the original and formatted lines must fit `summary_bytes`. If either
+exceeds it, the batch stays pending.
+
 The agenda and journal each request at most 32,768 output tokens by default.
 A smaller host limit takes precedence. Set `context.max_output_tokens` to
 `null` to inherit the host allowance. This setting leaves the input intact.
@@ -258,8 +265,10 @@ Leave `compaction.max_output_tokens` at `null` to use the standard LLM output al
 or supply a positive token count for compaction.
 
 `context.history_limit` controls earlier narrations. Zero disables journal
-history. `compaction.context_limit` limits earlier summary lines in an ordinary
-dream. Zero omits them. To turn off compaction altogether, set
+history. `compaction.context_limit` bounds both the newest summary files
+examined and the distinct lines sent to the agenda and journal. Repeated
+lines with the same type and wording use one slot. Zero omits them.
+To turn off compaction altogether, set
 `compaction.enabled` to false. A disabled journal also disables compaction.
 With default limits, 378 eligible short notes require 48 successful requests
 across 24 compaction cycles. If the router cannot admit a batch, its

@@ -33,14 +33,17 @@ module Legion
               def recent(**)
                 return [] unless enabled? && @limits[:context_limit].positive?
 
-                files(count: @limits[:context_limit]).flat_map do |name|
+                limit = @limits[:context_limit]
+                files(count: limit).lazy.flat_map do |name|
                   path = File.join(@directory, name)
                   File.open(path, File::RDONLY | File::NOFOLLOW) do |file|
-                    file.each_line.lazy.grep(/\A- (?:QUESTION|CHECK|CONFLICT) \|/).take(@limits[:context_limit]).map do |line|
-                      line.delete_prefix('- ').strip
-                    end.to_a
+                    file.each_line.lazy.filter_map do |line|
+                      next unless line.start_with?('- ')
+
+                      Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnhancer.compaction_summary(line: line.delete_prefix('- ').strip)
+                    end.uniq.take(limit).to_a
                   end
-                end.first(@limits[:context_limit])
+                end.uniq.first(limit)
               rescue IOError, SystemCallError => e
                 handle_exception(e, level: :warn, operation: :recent_dream_summaries)
                 []
