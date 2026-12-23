@@ -219,7 +219,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Compact
         Legion::Settings[:client][:shutting_down] = true
         dream_response(content: reply)
       end
-      expect(run_cycle(rows: rows)).to include(status: :deferred, inputs: 8, batches: 1)
+      expect(run_cycle(rows: rows)).to include(status: :deferred, reason: :shutting_down, inputs: 8, batches: 1)
       expect(llm).to have_received(:chat).once
     ensure
       Legion::Settings[:client].replace(before_stop)

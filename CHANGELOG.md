@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.1.21] - 2026-12-23
+
+### Fixed
+- Report idle, overlapping and stale dream jobs as `task.skipped` and interrupted jobs as `task.cancelled`. Neither teaches the observer a false success or failure. Standalone clients keep their original results.
+- Preserve completed compaction batches and measured reviews as real work. A failed provider, an invalid response or a write error remains visible to the job engine.
+
 ## [0.1.20] - 2026-12-23
 
 ### Fixed

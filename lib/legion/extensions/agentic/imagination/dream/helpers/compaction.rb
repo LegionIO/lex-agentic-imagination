@@ -65,12 +65,12 @@ module Legion
                   end
 
                   pending = sources(traces: traces, store: store)
-                  return progress.merge(status: :deferred) if Legion::Settings[:client][:shutting_down]
+                  return progress.merge(status: :deferred, reason: :shutting_down) if Legion::Settings[:client][:shutting_down]
                   return progress.merge(status: :current) if pending.empty?
 
                   @limits[:max_batches_per_cycle].times do
                     break if pending.empty?
-                    return progress.merge(status: :deferred) if Legion::Settings[:client][:shutting_down]
+                    return progress.merge(status: :deferred, reason: :shutting_down) if Legion::Settings[:client][:shutting_down]
 
                     batch = limited_batch(pending: pending)
                     if batch.size < @limits[:min_batch_size]

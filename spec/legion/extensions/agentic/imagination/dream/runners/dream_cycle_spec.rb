@@ -19,6 +19,84 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Runners::DreamCy
   let(:trace_helper) { Legion::Extensions::Agentic::Memory::Trace::Helpers::Trace }
 
   describe '#execute_dream_cycle' do
+    context 'when the job engine tracks this invocation' do
+      let(:task) { { task_id: 41, runner_class: described_class.name, function: 'execute_dream_cycle' } }
+
+      before do
+        context = stub_const('Legion::Context', Module.new)
+        allow(context).to receive_messages(current_task_context: task, current_session: nil)
+        allow(described_class).to receive(:memory).and_return(memory_client)
+      end
+
+      it 'does not teach the observer that an empty review succeeded' do
+        expect(described_class.execute_dream_cycle(task_id: 41)).to include(success: false, status: 'task.skipped', reason: :no_current_observations)
+        expect(described_class.execute_dream_cycle(task_id: 42)).to include(success: true, status: :completed)
+        expect(described_class.execute_dream_cycle).to include(success: true, status: :completed)
+        expect(client.execute_dream_cycle(task_id: 41)).to include(success: true, status: :completed)
+        task[:function] = :another_operation
+        expect(described_class.execute_dream_cycle(task_id: 41)).to include(status: :completed)
+        task.merge!(function: :execute_dream_cycle, runner_class: 'OtherRunner')
+        expect(described_class.execute_dream_cycle(task_id: 41)).to include(status: :completed)
+      end
+
+      it 'counts a real identity measurement even without a new memory' do
+        allow(described_class).to receive(:identity).and_return(identity_client)
+        identity_client.observe_behavior(dimension: :vocabulary_patterns, value: 0.5)
+        result = described_class.execute_dream_cycle(task_id: 41, identity_observations: { vocabulary_patterns: 0.8 })
+        expect(result).to include(success: true, status: :completed)
+        expect(identity_client.identity_status).to include(entropy_history_size: 1)
+      end
+
+      it 'distinguishes absent optional Memory from an unavailable configured store' do
+        allow(described_class).to receive(:memory).and_return(nil, memory_client)
+        allow(memory_client).to receive(:store).and_return(nil)
+        expect(described_class.execute_dream_cycle(task_id: 41)).to include(status: 'task.skipped', reason: :memory_not_available)
+        expect(described_class.execute_dream_cycle(task_id: 41)).to include(success: false, status: :failed, reason: :memory_not_available)
+      end
+
+      it 'cancels for shutdown and skips an overlap without entering Memory' do
+        expect(memory_client).not_to receive(:store)
+        Legion::Settings.with_overlay(client: { shutting_down: true }) do
+          expect(described_class.execute_dream_cycle(task_id: 41)).to include(success: false, status: 'task.cancelled', reason: :shutting_down)
+        end
+        allow(Legion::Extensions::Agentic::Imagination::Dream::Helpers::DreamStore).to receive(:admit!).and_return(false)
+        expect(described_class.execute_dream_cycle(task_id: 41)).to include(success: false, status: 'task.skipped', reason: :cycle_active)
+      end
+
+      it 'distinguishes an invalidated Memory window from an ordinary write error' do
+        stale = Class.new(StandardError)
+        stub_const('Legion::Extensions::Agentic::Memory::Trace::Helpers::LocalPersistence::StaleWindow', stale)
+        allow(memory_store).to receive(:flush).and_raise(stale, 'dream page changed')
+        expect(described_class).to receive(:handle_exception).with(an_instance_of(stale), level: :warn, operation: :dream_window)
+        expect(described_class.execute_dream_cycle(task_id: 41)).to include(success: false, status: 'task.skipped', reason: :stale_window)
+        expect { described_class.execute_dream_cycle }.to raise_error(stale)
+        allow(memory_store).to receive(:flush).and_raise(IOError, 'write failed')
+        expect { described_class.execute_dream_cycle(task_id: 41) }.to raise_error(IOError, 'write failed')
+      end
+
+      it 'distinguishes idle compaction from actual writes, shutdown and invalid replies' do
+        allow(described_class).to receive(:select_review!).and_return(:compact)
+        service = instance_double(Legion::Extensions::Agentic::Imagination::Dream::Helpers::Compaction, recent: [])
+        allow(Legion::Extensions::Agentic::Imagination::Dream::Helpers::Compaction).to receive(:new).and_return(service)
+        progress = { batches: 0, inputs: 0, summaries: 0 }
+        allow(service).to receive(:run) { progress.dup }
+        %i[current busy waiting disabled].each do |status|
+          progress[:status] = status
+          expect(described_class.execute_dream_cycle(task_id: 41)).to include(success: false, status: 'task.skipped', reason: status)
+          expect(described_class.execute_dream_cycle).to include(success: true, status: status)
+        end
+        progress.merge!(status: :waiting, inputs: 8, summaries: 1, batches: 1)
+        expect(described_class.execute_dream_cycle(task_id: 41)).to include(success: true, status: :waiting)
+        %i[deferred prompt_too_small].each do |status|
+          progress[:status] = status
+          expect(described_class.execute_dream_cycle(task_id: 41)).to include(success: false, status: status)
+        end
+        progress[:status] = :deferred
+        progress[:reason] = :shutting_down
+        expect(described_class.execute_dream_cycle(task_id: 41)).to include(success: false, status: 'task.cancelled', reason: :shutting_down)
+      end
+    end
+
     it 'returns a result hash with all nine phases' do
       result = client.execute_dream_cycle
       expect(result[:phases].keys).to contain_exactly(
@@ -159,6 +237,18 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Runners::DreamCy
         expect(memory_store).not_to receive(:flush)
         expect(described_class.execute_dream_cycle).to include(success: false, reason: :stale_agenda)
         expect(memory_store.trace(trace_id: staged)).to be_nil
+        expect(trace_rows.count).to eq(1)
+      end
+
+      it 'skips a declined retry and still fails a new attempt without a usable store' do
+        interrupt_hosted_flush
+        context = stub_const('Legion::Context', Module.new)
+        task = { task_id: 52, runner_class: described_class.name, function: :execute_dream_cycle }
+        allow(context).to receive_messages(current_task_context: task, current_session: nil)
+        allow(memory_client).to receive(:store).and_return(nil)
+
+        expect(described_class.execute_dream_cycle(task_id: 52)).to include(status: 'task.skipped', reason: :stale_agenda)
+        expect(described_class.execute_dream_cycle(task_id: 52)).to include(status: :failed, reason: :memory_not_available)
         expect(trace_rows.count).to eq(1)
       end
 

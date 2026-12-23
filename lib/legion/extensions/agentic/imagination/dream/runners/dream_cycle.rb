@@ -21,7 +21,25 @@ module Legion
               include Legion::Logging::Helper
               extend self
 
-              def execute_dream_cycle(identity_observations: nil, **)
+              def execute_dream_cycle(identity_observations: nil, **metadata)
+                tracked = tracked?(task_id: metadata[:task_id])
+                data = {}
+                data[:identity_observations] = identity_observations if identity_observations.is_a?(Hash) && identity_observations.any?
+                result = run_cycle(data: data, tracked: tracked)
+                return result unless tracked
+
+                if result[:reason] == :shutting_down || result.dig(:phases, :compaction, :reason) == :shutting_down
+                  return result.merge(success: false, status: 'task.cancelled', reason: :shutting_down)
+                end
+
+                reason = skipped_reason(result: result, data: data)
+                return result unless reason
+
+                log.debug { "action=execute_dream_cycle status=task.skipped reason=#{reason}" }
+                result.merge(success: false, status: 'task.skipped', reason: reason)
+              end
+
+              def run_cycle(data:, tracked:, **)
                 return shutdown_result(phases: {}) if Legion::Settings[:client][:shutting_down]
 
                 admitted = Legion::Extensions::Agentic::Imagination::Dream::Helpers::DreamStore.admit!(owner: self)
@@ -32,12 +50,9 @@ module Legion
 
                 started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :millisecond)
 
-                store = memory_window(client: memory)
-                unless store
-                  discard_pending_flush!
-                  log.warn('[dream] skipping cycle: lex-agentic-memory store unavailable')
-                  return { success: false, status: :skipped, reason: :memory_not_available }
-                end
+                client = memory
+                store = memory_window(client: client)
+                return unavailable_memory(client: client, tracked: tracked) unless store
 
                 if store.is_a?(Legion::Extensions::Agentic::Memory::Trace::Helpers::Store) && store.identity
                   discard_pending_flush!
@@ -55,17 +70,20 @@ module Legion
                 prior.expire_stale!
                 draft = Legion::Extensions::Agentic::Imagination::Dream::Helpers::DreamStore.new
                 draft.agenda.concat(prior.agenda)
-                data = {}
-                data[:identity_observations] = identity_observations if identity_observations.is_a?(Hash) && identity_observations.any?
                 run_phases(store: store, data: data, dreams: draft, pending: prior)
               rescue StandardError => e
                 # Memory 0.2.8 reports an erased or superseded source separately
                 # from ordinary storage failures. Only that window is retired.
-                if defined?(Legion::Extensions::Agentic::Memory::Trace::Helpers::LocalPersistence::StaleWindow) &&
-                   e.is_a?(Legion::Extensions::Agentic::Memory::Trace::Helpers::LocalPersistence::StaleWindow)
-                  discard_pending_flush!
+                unless defined?(Legion::Extensions::Agentic::Memory::Trace::Helpers::LocalPersistence::StaleWindow) &&
+                       e.is_a?(Legion::Extensions::Agentic::Memory::Trace::Helpers::LocalPersistence::StaleWindow)
+                  raise
                 end
-                raise
+
+                discard_pending_flush!
+                raise unless tracked
+
+                handle_exception(e, level: :warn, operation: :dream_window)
+                { success: false, status: :skipped, reason: :stale_window }
               ensure
                 Legion::Extensions::Agentic::Imagination::Dream::Helpers::DreamStore.release!(owner: self) if admitted
                 log.debug { "action=execute_dream_cycle elapsed_ms=#{::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :millisecond) - started}" } if started
@@ -122,7 +140,7 @@ module Legion
                 { success: true, status: :completed, phases: results }
               end
 
-              private :run_phases
+              private :run_cycle, :run_phases
 
               def phase_memory_audit(store: memory.store, data: phase_data, **)
                 dream = Legion::Extensions::Agentic::Imagination.settings[:dream]
@@ -394,6 +412,37 @@ module Legion
               end
 
               private
+
+              # Clients and nested calls keep their domain statuses. Only a
+              # host task for this exact runner owns a task lifecycle.
+              def tracked?(task_id:, **)
+                return false unless task_id && defined?(Legion::Context.current_task_context)
+                return false unless equal?(Legion::Extensions::Agentic::Imagination::Dream::Runners::DreamCycle)
+
+                task = Legion::Context.current_task_context
+                task && task[:task_id] == task_id && task[:runner_class] == name && task[:function].to_s == 'execute_dream_cycle'
+              end
+
+              def skipped_reason(result:, data:, **)
+                return result[:reason] if result[:status] == :skipped || result[:reason] == :cycle_active
+                return :no_current_observations if result[:status] == :completed && data[:empty_review] && !data[:entropy]
+                return unless %i[disabled current waiting busy].include?(result[:status])
+
+                # A full batch may have committed before a smaller remainder
+                # had to wait. That work is genuine even when the tail is idle.
+                result[:status] if result.dig(:phases, :compaction, :batches).zero?
+              end
+
+              def unavailable_memory(client:, tracked:, **)
+                stale = tracked && @pending_flush
+                discard_pending_flush!
+                return { success: false, status: :skipped, reason: :stale_agenda } if stale
+
+                # Memory is optional. An installed client that cannot open a
+                # fresh store is a failure, unlike a declined retry.
+                log.warn('[dream] skipping cycle: lex-agentic-memory store unavailable')
+                { success: false, status: tracked && client ? :failed : :skipped, reason: :memory_not_available }
+              end
 
               def unmeasured_identity(reason:)
                 log.debug { "action=identity_entropy status=skipped reason=#{reason}" }

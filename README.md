@@ -5,7 +5,7 @@ Domain consolidation gem for imagination, creativity, and offline simulation. Bu
 ## Overview
 
 **Gem**: `lex-agentic-imagination`
-**Version**: 0.1.20
+**Version**: 0.1.21
 **Namespace**: `Legion::Extensions::Agentic::Imagination`
 
 Imagination disables remote invocation and MCP tool discovery at the extension
@@ -108,8 +108,17 @@ Self can nominate an existing question or check from the selected observations.
 Language 0.1.18 and later can screen the current prepared reflection without
 another inference. Rejected prose remains outside the journal and leaves the
 observations eligible for retry. The journal records both final phases. Apollo
-provides optional knowledge promotion. The background cycle skips missing or
-personal Memory stores.
+provides optional knowledge promotion. The background cycle skips an absent
+Memory extension or a personal store. If the installed client cannot open
+a fresh store, the job fails.
+
+For a tracked `execute_dream_cycle` job, the runner returns `task.skipped`
+when no observations need review, the cycle is already running, compaction
+has no eligible batch or the work has gone stale. Shutdown returns
+`task.cancelled`. Both outcomes stay out of success and failure history.
+An earlier completed batch still counts when only the remainder is waiting.
+Rejected replies and storage errors remain failures. Standalone callers
+keep the symbolic statuses and phase details shown below.
 
 ### Run one cycle
 
