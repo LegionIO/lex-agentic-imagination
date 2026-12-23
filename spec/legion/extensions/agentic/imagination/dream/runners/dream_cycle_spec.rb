@@ -346,15 +346,37 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Runners::DreamCy
   end
 
   describe '#phase_association_walk' do
-    it 'returns walk results when unresolved traces exist' do
-      t1 = trace_helper.new_trace(type: :episodic, content_payload: {}, emotional_intensity: 0.8, unresolved: true)
-      t2 = trace_helper.new_trace(type: :semantic, content_payload: {})
-      memory_store.write_trace(trace: t1)
-      memory_store.write_trace(trace: t2)
-      t1[:associated_traces] << t2[:trace_id]
-      t2[:associated_traces] << t1[:trace_id]
-      result = client.phase_association_walk
-      expect(result[:walk_results]).to be_an(Array)
+    it 'walks a connected observation from the audit even when the most intense observation has no links' do
+      isolated = trace_helper.new_trace(type: :episodic, content_payload: 'Isolated event', emotional_intensity: 1.0)
+      start = trace_helper.new_trace(type: :episodic, content_payload: 'First event', emotional_intensity: 0.8)
+      middle = trace_helper.new_trace(type: :semantic, content_payload: 'Related concept')
+      target = trace_helper.new_trace(type: :trust, content_payload: 'Independent confirmation')
+      start[:associated_traces] << middle[:trace_id]
+      middle[:associated_traces] << target[:trace_id]
+      [isolated, start, middle, target].each { |trace| memory_store.write_trace(trace: trace) }
+
+      expect(memory_store).to receive(:all_traces).once.and_call_original
+      expect(memory_store).to receive(:walk_associations).once.and_call_original
+      data = {}
+      client.phase_memory_audit(data: data)
+      expect(data[:evidence].map { |row| row[:trace_id] }).to contain_exactly(isolated[:trace_id], start[:trace_id])
+      result = client.phase_association_walk(data: data)
+      path = [start, middle, target].map { |trace| trace[:trace_id] }
+      expect(result[:start_trace]).to eq(start[:trace_id])
+      expect(result[:walk_results]).to contain_exactly(hash_including(path: path, depth: 2))
+      expect(client.dream_store.walk_results).to contain_exactly(hash_including(source_id: start[:trace_id], path: path))
+      path.each_cons(2) { |from, to| expect(memory_store.associations.dig(from, to)).to eq(1) }
+      expect(memory_store.associations).not_to have_key(isolated[:trace_id])
+    end
+
+    it 'does not rescan or walk outside an empty audit batch' do
+      memory_store.write_trace(trace: trace_helper.new_trace(type: :episodic, content_payload: {}, unresolved: true))
+      expect(memory_store).to receive(:all_traces).once.and_call_original
+      expect(memory_store).not_to receive(:walk_associations)
+      data = {}
+      client.phase_memory_audit(data: data)
+      expect(data[:evidence]).to be_empty
+      expect(client.phase_association_walk(data: data)).to eq(walk_results: [], start_trace: nil)
     end
 
     it 'returns empty when no unresolved traces' do
@@ -511,6 +533,27 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Runners::DreamCy
   end
 
   describe '#phase_knowledge_promotion' do
+    it 'does not publish a truncated or newly restricted association' do
+      knowledge = Module.new
+      stub_const('Legion::Extensions::Apollo::Runners::Knowledge', knowledge)
+      expect(knowledge).not_to receive(:handle_ingest)
+      start = trace_helper.new_trace(type: :episodic, content_payload: 'Observation')
+      middle = trace_helper.new_trace(type: :semantic, content_payload: 'Connection')
+      target = trace_helper.new_trace(type: :trust, content_payload: 'Other source')
+      start[:associated_traces] << middle[:trace_id]
+      middle[:associated_traces] << target[:trace_id]
+      [start, middle, target].each { |trace| memory_store.write_trace(trace: trace) }
+      path = [start, middle, target].map { |trace| trace[:trace_id] }
+      data = { walk_results: [{ path: path, novelty_score: 0.95 }] }
+
+      memory_store.write_trace(trace: middle.merge(associated_traces: []))
+      expect(client.phase_knowledge_promotion(data: data)).to eq(promoted: 0)
+      memory_store.write_trace(trace: middle.merge(content_payload: { owner_id: 'reader', text: 'restricted' }))
+      expect(client.phase_knowledge_promotion(data: data)).to eq(promoted: 0)
+      memory_store.delete_trace(trace_id: middle[:trace_id])
+      expect(client.phase_knowledge_promotion(data: data)).to eq(promoted: 0)
+    end
+
     it 'counts only successful writes through the optional Apollo runner' do
       knowledge = Module.new
       stub_const('Legion::Extensions::Apollo::Runners::Knowledge', knowledge)

@@ -196,6 +196,15 @@ A scan reuses signatures and relevance for identical visible excerpts. It
 checks privacy and ranks each trace separately. At most `context.trace_limit`
 excerpts are held for reuse until the scan ends.
 
+When the audit selects observations, the association walk starts at the most
+intense eligible observation with a usable public link in the same Memory
+partition. It checks at most `context.trace_limit` candidates and runs one
+walk. An empty or disconnected audit batch skips the walk. Standalone calls
+without a batch retain the unresolved-trace lookup. Memory applies its configured
+`trace_query.min_strength` to linked traces. The novelty threshold still
+determines which paths receive reinforcement. Before promotion to Apollo,
+the runner checks that each link and its endpoints are still public and present.
+
 With a verified host identity, agent and infra modes can read each other's
 recent narrations for the same owner, machine and Memory partition. This
 preserves the original files and chronological order. Compaction checkpoints

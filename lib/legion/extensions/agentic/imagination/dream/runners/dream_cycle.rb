@@ -159,8 +159,18 @@ module Legion
                 }
               end
 
-              def phase_association_walk(store: memory.store, data: phase_data, dreams: dream_store, **)
-                start_trace = Legion::Extensions::Agentic::Imagination::Dream::Helpers::AssociationWalker.select_start_trace(store: store)
+              def phase_association_walk(store: memory.store, data: nil, dreams: dream_store, **)
+                # An empty audit is authoritative. A direct phase call without
+                # an audit batch retains the standalone unresolved-trace lookup.
+                if data.nil?
+                  data = phase_data
+                  evidence = data[:evidence] if data[:evidence]&.any?
+                else
+                  evidence = data[:evidence]
+                end
+                start_trace = Legion::Extensions::Agentic::Imagination::Dream::Helpers::AssociationWalker.select_start_trace(
+                  store: store, evidence: evidence
+                )
 
                 unless start_trace
                   log.debug { 'action=association_walk status=skipped reason=no_start_trace' }
@@ -538,8 +548,8 @@ module Legion
 
                 threshold = Legion::Extensions::Agentic::Imagination.settings[:dream][:promotion_novelty_threshold]
                 walk_results.select { |w| w[:novelty_score] && w[:novelty_score] > threshold }.each do |walk|
-                  path_traces = walk[:path]&.filter_map { |id| store.trace(trace_id: id) }
-                  next if path_traces.size < 2
+                  path_traces = Legion::Extensions::Agentic::Imagination::Dream::Helpers::AssociationWalker.public_path(store: store, path: walk[:path])
+                  next unless path_traces
 
                   payloads = path_traces.filter_map { |t| summarize_trace_payload(t) }
                   next if payloads.empty?

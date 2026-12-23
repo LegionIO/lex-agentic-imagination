@@ -4,6 +4,9 @@
 
 ## [0.1.19] - 2026-12-22
 
+### Fixed
+- Prefer a connected start from the current dream evidence so an isolated, higher-intensity observation cannot starve the association walk. Skip restricted paths and recheck links before promoting an association to Apollo.
+
 ### Added
 - Emit one native `log.unknown` marker immediately before each contradiction, agenda, journal or compaction chat. Include the operation, input and system byte counts, and relevant trace IDs or context counts. Skipped operations emit no marker.
 - Trace actor selection and direct runner results with lazy debug logging. Dream selection reports the candidate pool, admitted categories and prior cycle offsets.
