@@ -5,7 +5,7 @@ Domain consolidation gem for imagination, creativity, and offline simulation. Bu
 ## Overview
 
 **Gem**: `lex-agentic-imagination`
-**Version**: 0.1.22
+**Version**: 0.1.23
 **Namespace**: `Legion::Extensions::Agentic::Imagination`
 
 Imagination disables remote invocation and MCP tool discovery at the extension
@@ -98,6 +98,9 @@ fill spare slots by weight. A new failure receipt can prompt a technical
 review before compaction, even without a new conversation. Repeating the same
 measurement within the selection window does not create another finding.
 Consolidation preserves category, model, coverage and the source measurement.
+The journal's agenda section puts the proposed question before its description
+and other details. An oversized question stays intact in Memory, with a
+notice in the journal.
 Only observed outcomes can confirm a recovery.
 After a tracked success ends a failure streak, the next dream can cite that
 outcome and the earlier question. Later successes for the same recovery do
@@ -200,6 +203,7 @@ to both the scheduled runner and standalone clients.
 | `contradiction_resolution_margin` | `0.1` | Scores within this margin remain unresolved. |
 | `partition_ttl` | `604800` | Lifetime in seconds for temporary dream records. |
 | `journal_enabled` | `true` | Set to `false` to skip journal narration and disk writes. |
+| `journal_item_bytes` | `16384` | Positive UTF-8 byte limit for the displayed content of each agenda item. Model input limits are independent. |
 | `combine_agenda_and_journal` | `true` | Request one response with agenda lines followed by a reflection. Set to `false` to request the two separately. |
 | `journal_directory` | `logs/dreams` | Relative paths resolve against the working directory at write time. |
 
@@ -318,6 +322,16 @@ and journal entries. Other owners and machines stay separate.
 Late imports older than the saved position are outside the forward scan.
 Compaction leaves the source notes intact, creates no agenda traces, and never
 feeds its own summaries into another compaction. A failed batch remains pending.
+An agenda proposal counts as one note. Its screened question leads, followed
+by the screened description when distinct and within `compaction.source_bytes`.
+If the full question exceeds that limit or prevents a minimum batch from
+fitting the encoded prompt, the note stays in Memory. The compaction result
+reports counts under `retained` by reason (`question_source_bytes` or
+`question_prompt_bytes`). Later eligible notes can advance the checkpoint.
+After it advances past an oversized note, the original remains in Memory
+and will not automatically reenter compaction. Scoped questions remain
+eligible for the normal previous-check lookup.
+Description-only notes retain their existing UTF-8 excerpt behavior.
 Only usable reflections count toward the batch. A read failure stops the
 scan before it can advance past that entry. A final group below the minimum
 waits for another source. When the byte budget prevents a complete minimum

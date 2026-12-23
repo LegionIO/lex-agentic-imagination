@@ -31,7 +31,7 @@ module Legion
               contradiction_strength_change:     0.1,
               contradiction_recency_weights:     { recency_weighted: 0.6, intensity_weighted: 0.3, balanced: 0.5 },
               partition_ttl:                     604_800,
-              journal_enabled:                   true,
+              journal_enabled:                   true, journal_item_bytes: 16_384,
               combine_agenda_and_journal:        true,
               journal_directory:                 'logs/dreams',
               compaction:                        {

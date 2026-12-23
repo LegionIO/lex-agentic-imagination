@@ -341,6 +341,45 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Client, :isolate
     expect(requests.last[:input]).not_to have_key(:previous_checks)
   end
 
+  it 'keeps the complete question ahead of bulky details and bounds raw values by the configured item size' do
+    limit = 144
+    question = 'Which successful delivery would prove that the report now reaches the target?'
+    raw = '結果' * 1200
+    items = [{ diagnostic: raw, question: question, description: 'The report failed.' }, raw, { question: raw }]
+            .map { |value| { content: value, type: :architectural_gap, weight: 0.9 } }
+    Legion::Settings.with_overlay(extensions: { agentic: { imagination: { dream: { journal_item_bytes: limit } } } }) do
+      path = Legion::Extensions::Agentic::Imagination::Dream::Helpers::DreamJournal.write_entry(results:    {},
+                                                                                                phase_data: {
+                                                                                                  journal_narrative: nil, agenda_snapshot: items
+                                                                                                })
+      lines = File.readlines(path, chomp: true).grep(/^- weight=/).map { |item| item.partition(': ').last }
+      expect(lines.first).to include(question, 'The report failed.')
+      expect(lines.size).to eq(3)
+      expect(lines.map(&:bytesize)).to all(be <= limit)
+      expect(lines).to all(be_valid_encoding)
+      expect(lines.last).to include('retained')
+      expect(lines.last).not_to include('結果')
+    end
+  end
+
+  it 'preserves the full question when it fits exactly and rejects invalid byte limits before writing Memory' do
+    question = '¿Qué prueba confirma que el servicio volvió a funcionar?'
+    item = { type: :architectural_gap, weight: 0.8, content: { description: 'Review', question: question } }
+    policy = { agentic: { imagination: { dream: { journal_item_bytes: question.bytesize } } } }
+    Legion::Settings.with_overlay(extensions: policy) do
+      journal = Legion::Extensions::Agentic::Imagination::Dream::Helpers::DreamJournal
+      path = journal.write_entry(results: {}, phase_data: { journal_narrative: nil, agenda_snapshot: [item] })
+      expect(File.read(path)).to include("- weight=0.8: #{question}\n")
+    end
+    policy[:agentic][:imagination][:dream][:journal_item_bytes] = 0
+    observe(text: first)
+    expect(llm).not_to receive(:chat)
+    Legion::Settings.with_overlay(extensions: policy) do
+      expect { client.execute_dream_cycle }.to raise_error(ArgumentError, /journal_item_bytes/)
+    end
+    expect(store.count).to eq(1)
+  end
+
   context 'when Mind Growth reports an observed execution failure' do
     let(:finding) do
       { type: :architectural_gap, weight: 0.9, content: {
@@ -360,6 +399,34 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Client, :isolate
       key = journal.scope(partition: store.partition_id)
       journal.write_entry(results: {}, phase_data: { journal_scope: key, signatures: [Digest::SHA256.hexdigest('other work')],
                                                     journal_narrative: 'Reviewed a different operation.' })
+    end
+
+    it 'keeps a complete workflow question through the public journal, compaction and a later measured recovery' do
+      operation = 'Legion::Extensions::Example::Runners::WarehouseDeliveries#send_report'
+      question = "What changed on the route to #{operation}, and which successful delivery would confirm recovery?"
+      observation = "#{operation} has two failed deliveries without a confirmed recovery."
+      finding[:content].merge!(model: :workflow_execution, gap_name: operation, question: question, description: observation,
+                               evidence: { runner_class: operation.partition('#').first, function: 'send_report', failures: 2,
+                                           task_ids: [14, 29], relationship_id: 5, synapse_id: 6 })
+      summary = 'CHECK | Confirm the next delivery before closing the issue.'
+      reply('The report still needs an independent delivery check.', summary, 'A later delivery confirmed recovery.')
+
+      expect(client.execute_dream_cycle.dig(:phases, :consolidation_commit)).to include(traces_written: 1)
+      entry = File.read(Dir.glob(File.join(directory, 'dream-*.md')).fetch(0))
+      expect(entry).to include(question, observation)
+      expect(client.execute_dream_cycle.dig(:phases, :compaction)).to include(inputs: 2, status: :compacted)
+      expect(requests.last[:input]).to contain_exactly(include(question, observation), 'The report still needs an independent delivery check.')
+      expect(requests.last[:message]).not_to include('task_ids', 'relationship_id', 'synapse_id')
+      expect(client.execute_dream_cycle).to include(status: :current)
+
+      outcome = { recovery_id: Digest::SHA256.hexdigest('accepted-delivery'), description: 'A later report delivery succeeded.' }
+      allow(Legion::Extensions::MindGrowth::Runners::DreamIdeation).to receive(:dream_agenda_items)
+        .and_return(success: true, items: [], recoveries: [outcome])
+      expect(client.execute_dream_cycle.dig(:phases, :consolidation_commit)).to include(traces_written: 0)
+      expect(requests.last[:input]).to include(previous_summaries: [summary], previous_checks: [question], verified_outcomes: [outcome[:description]])
+      expect(requests.last[:input].keys).not_to include(:partner_context, :evidence, :proposed_checks)
+      expect(requests.map { |row| row[:operation] }).to eq(%i[narrate_journal compact_dreams narrate_journal])
+      expect(store.count).to eq(1)
     end
 
     it 'reserves a measured check before asking for the remaining slots without replacing pending work' do

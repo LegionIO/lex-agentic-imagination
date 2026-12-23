@@ -30,8 +30,11 @@ module Legion
 
               def recent(scope:, partition: nil, **)
                 dream = Legion::Extensions::Agentic::Imagination.settings[:dream]
+                return [] unless dream[:journal_enabled]
+
+                validate_item_size!(limit: dream[:journal_item_bytes])
                 limits = dream[:context]
-                return [] unless dream[:journal_enabled] && limits[:history_limit].positive?
+                return [] unless limits[:history_limit].positive?
 
                 Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.validate!(config: limits)
 
@@ -354,7 +357,7 @@ module Legion
                   lines << "### #{type} (#{items.size})"
                   lines << ''
                   items.each do |item|
-                    lines << "- weight=#{item[:weight]&.round(3)}: #{summarize_content(item[:content])}"
+                    lines << "- weight=#{item[:weight]&.round(3)}: #{agenda_text(content: item[:content])}"
                   end
 
                   lines << ''
@@ -447,20 +450,45 @@ module Legion
                 end
               end
 
-              def summarize_content(content)
-                case content
-                when Hash
-                  content.map { |k, v| "#{k}=#{v.is_a?(String) ? v[0..60] : v}" }.join(', ')
-                else
-                  content.to_s[0..100]
+              def validate_item_size!(limit:)
+                raise ArgumentError, 'invalid dream.journal_item_bytes' unless limit.is_a?(Integer) && limit.positive?
+              end
+              private_class_method :validate_item_size!
+
+              def agenda_text(content:, **)
+                limit = Legion::Extensions::Agentic::Imagination.settings[:dream][:journal_item_bytes]
+                validate_item_size!(limit: limit)
+                fields = content.is_a?(Hash) ? content.slice(:question, :description).merge(content) : { nil => content }
+                question = fields[:question]
+                if question.is_a?(String) && question.bytesize > limit
+                  log.warn { "action=dream_agenda status=retained reason=journal_item_bytes bytes=#{question.bytesize} limit=#{limit}" }
+                  return Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.clip(
+                    text: 'Question retained in Memory beyond the journal item limit.', limit: limit
+                  )
                 end
+
+                # A question gets the first space, even when its field label
+                # would exceed the remaining budget. Metadata follows it.
+                text = +''
+                fields.each do |key, value|
+                  break if text.bytesize >= limit
+
+                  prefix = key ? "#{', ' unless text.empty?}#{key}=" : ''
+                  remaining = limit - text.bytesize - prefix.bytesize
+                  return question.gsub(/\R/, ' ') if key == :question && question.is_a?(String) && question.bytesize > remaining
+                  break unless remaining.positive?
+
+                  part = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.clip(text: value.to_s, limit: remaining)
+                  text << prefix << part.gsub(/\R/, ' ')
+                end
+                text
               end
 
               private_class_method :section_narrative, :section_memory_audit, :section_association_walk,
                                    :section_contradiction_resolution, :section_identity_entropy,
                                    :section_agenda, :section_consolidation, :section_knowledge_promotion,
                                    :section_summary, :section_review, :format_resolutions, :extract_payload,
-                                   :summarize_content
+                                   :agenda_text
             end
           end
         end

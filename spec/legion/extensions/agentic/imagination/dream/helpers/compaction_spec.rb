@@ -223,6 +223,88 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Compact
     end
   end
 
+  it 'retains independent eligible fields and avoids repeating a question in one source' do
+    screening = stub_const('Legion::Extensions::Agentic::Defense::EpistemicVigilance', Module.new)
+    allow(screening).to receive(:eligible_result?) { |text:, **| !text.include?('withheld') }
+    rows = notes(count: 6)
+    rows[0][:content_payload].merge!(question: '¿Qué cambió?', description: '¿Qué cambió?')
+    rows[1][:content_payload].merge!(question: 'How can we check this?', description: 'withheld')
+    rows[2][:content_payload].merge!(question: 'withheld', description: 'Review pending.')
+    rows[3][:content_payload] = { dream_agenda: :curious, question: '確認できますか？' }
+    rows[4][:content_payload].merge!(question: 'Do not include.', owner_id: 'other')
+    rows[5][:content_payload].merge!(question: 'withheld', description: 'withheld')
+    expect(run_cycle(rows: rows)).to include(inputs: 4, batches: 1)
+    expect(inputs.first[:sources]).to eq(['¿Qué cambió?', 'How can we check this?', 'Review pending.', '確認できますか？'])
+    expect(inputs.first[:text]).not_to include('withheld', 'Do not include.')
+  end
+
+  it 'keeps the full question within the configured UTF-8 limit or leaves the note pending for retry' do
+    rows = notes(count: 2)
+    question = '¿Se confirmó la entrega?'
+    rows.first[:content_payload][:question] = question
+    limits = { source_bytes: question.bytesize - 1 }
+    Legion::Settings.with_overlay(extensions: { agentic: { imagination: { dream: { compaction: limits } } } }) do
+      expect(run_cycle(rows: rows)).to include(status: :waiting, inputs: 0, retained: { question_source_bytes: 1 })
+      expect(inputs).to be_empty
+      expect(Dir.glob(File.join(@directory, 'compact-*.md'))).to be_empty
+    end
+    limits[:source_bytes] = question.bytesize
+    Legion::Settings.with_overlay(extensions: { agentic: { imagination: { dream: { compaction: limits } } } }) do
+      expect(run_cycle(rows: rows)).to include(status: :compacted, inputs: 2)
+      expect(inputs.first[:sources]).to eq([question, 'note 1'])
+    end
+  end
+
+  it 'keeps an oversized legacy question in Memory while later eligible notes advance the checkpoint' do
+    rows = notes(count: 3)
+    question = "Confirm the application remains available after #{'日' * 100}?"
+    rows.first[:content_payload][:question] = question
+    limits = { source_bytes: 32, batch_size: 2, max_batches_per_cycle: 1 }
+    Legion::Settings.with_overlay(extensions: { agentic: { imagination: { dream: { compaction: limits } } } }) do
+      expect(run_cycle(rows: rows)).to include(status: :compacted, inputs: 2, retained: { question_source_bytes: 1 })
+      expect(inputs.first[:sources]).to eq(['note 1', 'note 2'])
+      expect(rows.first.dig(:content_payload, :question)).to eq(question)
+      expect(run_cycle(rows: rows)).to include(status: :current)
+      expect(inputs.size).to eq(1)
+    end
+  end
+
+  it 'advances beyond several pages of questions that fit only by themselves after JSON escaping' do
+    rows = notes(count: 10)
+    question = "Can we reproduce #{'"' * 80}?"
+    rows.first(8).each { |row| row[:content_payload][:question] = question }
+    limits = { batch_size: 2, min_batch_size: 2, max_batches_per_cycle: 1 }
+    defaults = Legion::Extensions::Agentic::Imagination.settings[:dream][:compaction]
+    limits[:prompt_bytes] = Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnhancer.compaction_prompt(
+      sources: [question], limits: defaults
+    ).bytesize
+    Legion::Settings.with_overlay(extensions: { agentic: { imagination: { dream: { compaction: limits } } } }) do
+      expected = { status: :compacted, inputs: 2, retained: { question_prompt_bytes: 8 } }
+      expect(run_cycle(rows: rows.reverse)).to include(expected)
+      page = Object.new
+      page.define_singleton_method(:dream_agenda_traces) { |**| rows.lazy }
+      expect(described_class.new(scope: 'b' * 64).run(store: page, traces: [])).to include(expected)
+      expect(inputs.map { |entry| entry[:sources] }).to eq([['note 8', 'note 9']] * 2)
+      expect(inputs.map { |entry| entry[:text].bytesize }).to all(be <= limits[:prompt_bytes])
+      expect(run_cycle(rows: rows)).to include(status: :current)
+    end
+  end
+
+  it 'keeps an intact question when the description alone would prevent its minimum batch' do
+    rows = notes(count: 2)
+    question = 'Can this operation recover?'
+    rows.first[:content_payload].merge!(question: question, description: 'Detailed note. ' * 10)
+    defaults = Legion::Extensions::Agentic::Imagination.settings[:dream][:compaction]
+    size = Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnhancer.compaction_prompt(
+      sources: [question, 'note 1'], limits: defaults
+    ).bytesize
+    limits = { prompt_bytes: size }
+    Legion::Settings.with_overlay(extensions: { agentic: { imagination: { dream: { compaction: limits } } } }) do
+      expect(run_cycle(rows: rows)).to include(status: :compacted, inputs: 2)
+      expect(inputs.first[:sources]).to eq([question, 'note 1'])
+    end
+  end
+
   it 'respects operator batch, summary, token and byte limits on every call' do
     values = { batch_size: 4, max_batches_per_cycle: 1, max_summaries_per_batch: 2, source_bytes: 5,
                prompt_bytes: 1000, summary_bytes: 64, max_output_tokens: 101, context_limit: 1 }

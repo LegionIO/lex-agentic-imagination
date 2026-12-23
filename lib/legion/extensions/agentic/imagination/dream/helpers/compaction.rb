@@ -65,20 +65,17 @@ module Legion
                     return progress.merge(status: :busy)
                   end
 
-                  pending = sources(traces: traces, store: store)
+                  pending = sources(traces: traces, store: store) { |reason| retain!(progress: progress, reason: reason) }
                   return progress.merge(status: :deferred, reason: :shutting_down) if Legion::Settings[:client][:shutting_down]
+                  return progress.merge(status: :waiting) if pending.empty? && progress[:retained]
                   return progress.merge(status: :current) if pending.empty?
 
                   @limits[:max_batches_per_cycle].times do
                     break if pending.empty?
                     return progress.merge(status: :deferred, reason: :shutting_down) if Legion::Settings[:client][:shutting_down]
 
-                    batch = limited_batch(pending: pending)
-                    if batch.size < @limits[:min_batch_size]
-                      status = batch.size < pending.size ? :prompt_too_small : :waiting
-                      log.warn { "action=compact_history status=prompt_too_small fitted=#{batch.size} pending=#{pending.size}" } if status == :prompt_too_small
-                      return progress.merge(status: status)
-                    end
+                    batch = limited_batch(pending: pending, progress: progress)
+                    return incomplete_batch(progress: progress, batch: batch, pending: pending) if batch.size < @limits[:min_batch_size]
 
                     summaries = Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnhancer.compact(
                       sources: batch.map(&:last), limits: @limits
@@ -102,6 +99,16 @@ module Legion
 
               def enabled?
                 @dream[:journal_enabled] && @limits[:enabled]
+              end
+
+              def incomplete_batch(progress:, batch:, pending:)
+                return progress.merge(status: :waiting) if batch.size == pending.size
+
+                log.warn do
+                  "action=compact_history status=prompt_too_small fitted=#{batch.size} pending=#{pending.size} " \
+                    "source_bytes=#{@limits[:source_bytes]} prompt_bytes=#{@limits[:prompt_bytes]}"
+                end
+                progress.merge(status: :prompt_too_small)
               end
 
               def validate!
@@ -135,15 +142,15 @@ module Legion
                 latest.split('-', 3).last.delete_suffix('.md') if latest
               end
 
-              def sources(traces:, store:)
+              def sources(traces:, store:, &)
                 cursor = checkpoint(scopes: [@scope])
                 capacity = @limits[:batch_size] * @limits[:max_batches_per_cycle]
-                pending = pending_agenda(traces: traces, store: store, cursor: cursor, capacity: capacity)
+                pending = pending_agenda(traces: traces, store: store, cursor: cursor, capacity: capacity, &)
                 journals = Legion::Extensions::Agentic::Imagination::Dream::Helpers::DreamJournal.pending(
                   scope: @scope, cursor: cursor, limit: capacity
-                )
+                ).map { |key, text| [key, nil, text] }
                 log.debug { "action=select_compaction_sources agenda=#{pending.size} journals=#{journals.size} capacity=#{capacity} resumed=#{!cursor.nil?}" }
-                selected = (pending + journals).min_by(capacity, &:first)
+                selected = candidate_window(rows: pending + journals, capacity: capacity, &)
                 log.debug { "action=compact_history pending=#{selected.size} batch_size=#{@limits[:batch_size]} min_batch=#{@limits[:min_batch_size]}" }
                 selected
               end
@@ -151,7 +158,7 @@ module Legion
               # A review window can start anywhere in the backlog. Always
               # compact from the saved cursor and include every tie at the
               # final microsecond before applying the digest tie-breaker.
-              def pending_agenda(traces:, store:, cursor:, capacity:)
+              def pending_agenda(traces:, store:, cursor:, capacity:, &)
                 # Both verified modes see the same unscoped legacy notes. A
                 # cursor from the other mode cannot retire this mode's own work.
                 legacy = @scopes.one? ? cursor : checkpoint(scopes: @scopes)
@@ -162,27 +169,40 @@ module Legion
                     rows = store.dream_agenda_traces(since: since, scopes: scopes)
                     break unless rows
 
-                    ordered_agenda(rows: rows, cursor: position, capacity: capacity)
+                    ordered_agenda(rows: rows, cursor: position, capacity: capacity, &)
                   end
-                  return pages.min_by(capacity, &:first) if pages
+                  return candidate_window(rows: pages, capacity: capacity, &) if pages
                 end
-                traces.lazy.filter_map { |trace| source(trace: trace, cursor: cursor, legacy: legacy) }.min_by(capacity, &:first)
+                candidates = traces.lazy.filter_map { |trace| source(trace: trace, cursor: cursor, legacy: legacy, &) }
+                candidate_window(rows: candidates, capacity: capacity, &)
               end
 
-              def ordered_agenda(rows:, cursor:, capacity:)
-                total = 0
-                boundary = nil
-                candidates = rows.lazy.filter_map { |trace| source(trace: trace, cursor: cursor) }
-                candidates.take_while do |key, _|
-                  total += 1
-                  boundary = key.partition('-').first if total == capacity
-                  !boundary || key.start_with?(boundary)
-                end.min_by(capacity, &:first)
+              def ordered_agenda(rows:, cursor:, capacity:, &)
+                candidates = rows.lazy.filter_map { |trace| source(trace: trace, cursor: cursor, &) }
+                ordered = candidates.chunk { |key, _| key.partition('-').first }.flat_map { |_, group| group.sort_by!(&:first) }
+                candidate_window(rows: ordered, capacity: capacity, ordered: true, &)
               end
 
-              def source(trace:, cursor:, legacy: cursor)
+              # When the oldest questions cannot form a minimum batch,
+              # refill their slots before stopping at the per-cycle limit.
+              def candidate_window(rows:, capacity:, ordered: false, &)
+                return rows.first(capacity) if ordered && !@limits[:prompt_bytes]
+                return rows.min_by(capacity, &:first) unless @limits[:prompt_bytes]
+
+                pending = []
+                records = ordered ? rows : rows.sort_by(&:first)
+                records.each do |row|
+                  fit_minimum!(pending: pending, &) if pending.size == capacity
+                  break if pending.size == capacity
+
+                  pending << row
+                end
+                pending
+              end
+
+              def source(trace:, cursor:, legacy: cursor, &)
                 payload = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.agenda_content(trace: trace, scope: @scope, legacy: true)
-                return unless payload && payload[:description].is_a?(String)
+                return unless payload
                 return unless trace[:created_at].is_a?(Time) || trace[:created_at].is_a?(DateTime)
                 return if trace[:trace_id].to_s.empty?
 
@@ -191,26 +211,83 @@ module Legion
                 marker = payload.key?(:dream_scope) ? cursor : legacy
                 return if marker && key <= marker
 
-                text = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.historical_excerpt(
-                  text: payload[:description], limit: @limits[:source_bytes]
-                )
-                [key, text] unless text.empty?
+                agenda_note(payload: payload, key: key, &)
               end
 
-              def limited_batch(pending:)
-                candidates = pending.first(@limits[:batch_size])
-                return candidates if @limits[:prompt_bytes].nil?
+              # Keep one cursor per proposal. A question can survive without
+              # its context, but a clipped question could reverse the check.
+              def agenda_note(payload:, key:)
+                question = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.historical_excerpt(
+                  text: payload[:question], limit: nil
+                )
+                description = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.historical_excerpt(
+                  text: payload[:description], limit: @limits[:source_bytes]
+                )
+                return [key, nil, description] if question.empty? && !description.empty?
+                return if question.empty?
 
+                if @limits[:source_bytes] && question.bytesize > @limits[:source_bytes]
+                  yield :question_source_bytes
+                  return
+                end
+                if @limits[:prompt_bytes] && prompt_size(sources: [question]) > @limits[:prompt_bytes]
+                  yield :question_prompt_bytes
+                  return
+                end
+
+                note = [question, description].reject(&:empty?).uniq.join("\n")
+                note = question if @limits[:source_bytes] && note.bytesize > @limits[:source_bytes]
+                [key, question, note]
+              end
+
+              def retain!(progress:, reason:)
+                counts = progress[:retained] ||= Hash.new(0)
+                counts[reason] += 1
+                return unless counts[reason] == 1
+
+                log.warn do
+                  "action=compact_history status=retained reason=#{reason} source_bytes=#{@limits[:source_bytes]} prompt_bytes=#{@limits[:prompt_bytes]}"
+                end
+              end
+
+              def prompt_size(sources:)
+                Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnhancer.compaction_prompt(sources: sources, limits: @limits).bytesize
+              end
+
+              def limited_batch(pending:, progress:)
+                return pending.first(@limits[:batch_size]) unless @limits[:prompt_bytes]
+
+                fit_minimum!(pending: pending) { |reason| retain!(progress: progress, reason: reason) }
+                candidates = pending.first(@limits[:batch_size])
                 batch = []
                 candidates.each do |row|
-                  prompt = Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnhancer.compaction_prompt(
-                    sources: batch.map(&:last) + [row.last], limits: @limits
-                  )
-                  break if prompt.bytesize > @limits[:prompt_bytes]
+                  break if prompt_size(sources: batch.map(&:last) + [row.last]) > @limits[:prompt_bytes]
 
                   batch << row
                 end
                 batch
+              end
+
+              # Keep the full check ahead of its description. If even that
+              # prevents a batch, retain it in Memory and try the next notes.
+              def fit_minimum!(pending:)
+                count = @limits[:min_batch_size]
+                pending.size.times do
+                  group = pending.first(count)
+                  break if group.size < count || prompt_size(sources: group.map(&:last)) <= @limits[:prompt_bytes]
+
+                  if prompt_size(sources: group.map { |_, question, text| question || text }) <= @limits[:prompt_bytes]
+                    group.each { |row| row[-1] = row[1] if row[1] }
+                    break
+                  end
+                  questions = group.select { |_, question, _| question }
+                  break if questions.empty?
+
+                  largest = questions.max_by { |_, question, _| prompt_size(sources: [question]) }
+
+                  yield :question_prompt_bytes
+                  pending.delete(largest)
+                end
               end
 
               def commit!(cursor:, count:, summaries:)

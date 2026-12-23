@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.1.23] - 2026-12-23
+
+### Fixed
+- Give the complete question priority in each journal entry. Bound each agenda item's display with `dream.journal_item_bytes` (16,384 by default).
+- Carry a screened question and its observation into compaction as one note. If only the question fits, keep it intact. Report questions retained in Memory because of input limits and allow later notes to progress.
+
 ## [0.1.22] - 2026-12-23
 
 ### Fixed
