@@ -26,24 +26,23 @@ module Legion
               CONTENT_FIELDS = (PARTNER_FIELDS + %i[summary topic description text event task question action content observation]).freeze
 
               class << self
-                def select(traces:, unresolved:, history:, now: Time.now.utc, **)
+                def select(traces:, unresolved:, history:, history_ids: nil, now: Time.now.utc, **)
                   config = Legion::Extensions::Agentic::Imagination.settings[:dream][:context]
                   validate!(config: config)
-                  seen = {}
                   window = history.last(config[:selection_window])
-                  window.each_with_index do |entry, index|
-                    entry[:signatures].each { |key| seen[key] = (index + 1).fdiv(window.size) }
-                  end
+                  seen = recent_signatures(window: window)
+                  backlog = Array(history_ids).to_h { |id| [id, nil] }
                   signals = recent_context(traces: traces, config: config)
                   interests = signals.keys
                   cues = terms(text: normalize(text: interests.join(' ')))
                   open_ids = unresolved.to_set { |trace| trace[:trace_id] }
-                  chosen, oversized = select_records(traces: traces, open_ids: open_ids, cues: cues, seen: seen, config: config, now: now)
+                  chosen, oversized = select_records(traces: traces, open_ids: open_ids, cues: cues, seen: seen, config: config, now: now, backlog: backlog)
                   narratives, signatures = narration_context(history: history, limit: config[:history_limit])
                   groups = { evidence: chosen, partner_context: interests, previous_narrations: narratives }
                   packed = pack(groups: groups, budget: config[:prompt_bytes], lock_evidence: false) { |row| row[:bytes] }
                   selection = admitted_selection(packed: packed || {}, open_ids: open_ids, seen: seen, history: history, signals: signals)
                   selection[:narration_signatures] = signatures
+                  selection[:before_trace_id] = first_omission(backlog: backlog, signatures: selection[:signatures])
                   if selection[:new_evidence_count].zero?
                     unseen = oversized || chosen.any? { |row| !seen.key?(row[:signature]) } ||
                              (interests - selection[:partner_context]).any? { |text| !seen.key?(Digest::SHA256.hexdigest(normalize(text: text))) }
@@ -201,6 +200,21 @@ module Legion
 
                 private
 
+                def recent_signatures(window:)
+                  seen = {}
+                  window.each_with_index do |entry, index|
+                    entry[:signatures].each { |key| seen[key] = (index + 1).fdiv(window.size) }
+                  end
+                  seen
+                end
+
+                def first_omission(backlog:, signatures:)
+                  backlog.each do |id, row|
+                    return id if row && !signatures.include?(row[:signature])
+                  end
+                  nil
+                end
+
                 # Keep the newest copy of each reflection independently of the
                 # evidence window. Only complete text can prove an exact repeat,
                 # even when the prompt budget later omits it.
@@ -262,7 +276,7 @@ module Legion
                 # Order by the best possible rank before reading any text. An
                 # unseen exact match is an upper bound because all weights are
                 # nonnegative. Continue past duplicates and private records.
-                def select_records(traces:, open_ids:, cues:, seen:, config:, now:)
+                def select_records(traces:, open_ids:, cues:, seen:, config:, now:, backlog:)
                   limit = config[:trace_limit]
                   return [[], false] if limit.zero?
 
@@ -274,33 +288,40 @@ module Legion
                   budget = config[:prompt_bytes]
                   capacity = budget - group_bytes(key: :evidence) - 2 if budget
                   ordered.reverse_each do |bound, trace|
-                    break if floor && (bound <=> floor) <= 0
+                    break if backlog.empty? && floor && (bound <=> floor) <= 0
                     break if Legion::Settings[:client][:shutting_down]
 
                     row = score_candidate(trace: trace, age: -bound[2], cues: cues, seen: seen, config: config, excerpts: excerpts)
                     next unless row
 
-                    threshold = chosen.dig(row[:signature], :rank) || floor
-                    next if threshold && (row[:rank] <=> threshold) <= 0
-
-                    # An individually oversized row must never establish the
-                    # ranking floor and hide a smaller, lower-ranked observation.
-                    if capacity
-                      row[:bytes] = json_dump(observation(trace: row[:trace])).bytesize
-                      if row[:bytes] > capacity
-                        oversized = true unless seen.key?(row[:signature])
-                        next
-                      end
+                    unless fits?(row: row, capacity: capacity)
+                      oversized = true unless seen.key?(row[:signature])
+                      next
                     end
 
-                    floor = retain!(chosen: chosen, row: row, limit: limit)
+                    id = trace[:trace_id]
+                    backlog[id] = row if backlog.key?(id) && !seen.key?(row[:signature])
+                    floor = retain!(chosen: chosen, row: row, limit: limit, floor: floor)
                   end
                   log.debug { "action=rank_evidence candidates=#{ordered.size} unique=#{chosen.size} limit=#{limit} oversized=#{oversized}" }
-                  [ranked_batch(chosen: chosen, seen: seen, config: config), oversized]
+                  [ranked_batch(chosen: chosen, seen: seen, config: config, backlog: backlog), oversized]
                 end
 
-                def ranked_batch(chosen:, seen:, config:)
+                # An oversized row must never establish the ranking floor
+                # and hide a smaller, lower-ranked observation.
+                def fits?(row:, capacity:)
+                  return true unless capacity
+
+                  row[:bytes] = json_dump(observation(trace: row[:trace])).bytesize
+                  row[:bytes] <= capacity
+                end
+
+                def ranked_batch(chosen:, seen:, config:, backlog:)
                   rows = chosen.values.sort_by { |row| row[:rank] }.reverse
+                  # A sweep may outlive the novelty window. Anchor each bounded
+                  # page at its oldest eligible observation before ranking the rest.
+                  oldest = backlog.each_value.find(&:itself)
+                  rows = ([oldest] + rows.reject { |row| row[:signature] == oldest[:signature] }).first(config[:trace_limit]) if oldest
                   return rows unless config[:weights][:novelty].positive?
 
                   fresh = rows.reject { |row| seen.key?(row[:signature]) }
@@ -336,7 +357,10 @@ module Legion
                   { rank: score, trace: sample.merge(content_payload: text), signature: signature }
                 end
 
-                def retain!(chosen:, row:, limit:)
+                def retain!(chosen:, row:, limit:, floor:)
+                  threshold = chosen.dig(row[:signature], :rank) || floor
+                  return floor if threshold && (row[:rank] <=> threshold) <= 0
+
                   chosen[row[:signature]] = row
                   return if chosen.size < limit
 

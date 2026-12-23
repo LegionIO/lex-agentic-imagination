@@ -317,7 +317,7 @@ module Legion
                   remember_pending_flush!(store: store, data: data, traces: accepted)
                 end
                 if data[:windowed]
-                  store.flush(source_ids: data.fetch(:source_ids))
+                  store.flush(source_ids: data.fetch(:source_ids), before_trace_id: data[:before_trace_id])
                 else
                   store.flush
                 end
@@ -398,7 +398,7 @@ module Legion
                 @pending_flush = {
                   store_id: store.object_id, session: session_identity, scope: data.fetch(:journal_scope),
                   ids: traces.map { |trace| trace.fetch(:trace_id) }, signatures: data.fetch(:signatures),
-                  sources: data.fetch(:source_ids), windowed: data[:windowed],
+                  sources: data.fetch(:source_ids), windowed: data[:windowed], before_trace_id: data[:before_trace_id],
                   started: ::Process.clock_gettime(::Process::CLOCK_MONOTONIC)
                 }
               end
@@ -417,7 +417,11 @@ module Legion
                 end
 
                 # Never reconstruct a forgotten trace or rerun inference on retry.
-                receipt[:windowed] ? store.flush(source_ids: receipt[:sources]) : store.flush
+                if receipt[:windowed]
+                  store.flush(source_ids: receipt[:sources], before_trace_id: receipt[:before_trace_id])
+                else
+                  store.flush
+                end
                 results = { consolidation_commit: { traces_written: receipt[:ids].size, dream_store_cleared: true, recovered: true } }
                 data = { journal_scope: receipt[:scope], signatures: receipt[:signatures], journal_narrative: nil }
                 checkpoint_journal!(results: results, phase_data: data, interrupted: false)
@@ -515,7 +519,8 @@ module Legion
                 # clients retain their ordinary store and flush behavior.
                 return client.store unless client.method(:store).parameters.include?(%i[key window])
 
-                client.store(window: :dream, resume: !@pending_flush.nil?)
+                limit = Legion::Extensions::Agentic::Imagination.settings[:dream][:context][:trace_limit]
+                client.store(window: :dream, resume: !@pending_flush.nil?, history_limit: limit)
               end
 
               def identity
@@ -532,8 +537,10 @@ module Legion
               def select_context!(store:, data:, traces:, unresolved:, **)
                 scope = Legion::Extensions::Agentic::Imagination::Dream::Helpers::DreamJournal.scope(partition: store.partition_id)
                 history = Legion::Extensions::Agentic::Imagination::Dream::Helpers::DreamJournal.recent(scope: scope, partition: store.partition_id)
+                # The 0.2.8 Memory window exposes only its visible backlog, in cursor order.
+                history_ids = store.dream_history_ids if store.respond_to?(:dream_history_ids)
                 selection = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.select(
-                  traces: traces, unresolved: unresolved, history: history
+                  traces: traces, unresolved: unresolved, history: history, history_ids: history_ids
                 )
                 if selection[:prompt_too_small]
                   log.warn { 'action=select_context status=rejected reason=prompt_too_small' }
@@ -542,8 +549,8 @@ module Legion
 
                 data.merge!(selection)
                 data[:journal_scope] = scope
-                limits = Legion::Extensions::Agentic::Imagination.settings[:dream][:context]
-                data[:reviewed_signatures] = history.last(limits[:selection_window]).flat_map { |entry| entry[:signatures] }.to_set
+                data[:reviewed_signatures] = history.last(Legion::Extensions::Agentic::Imagination.settings[:dream][:context][:selection_window])
+                                                    .flat_map { |entry| entry[:signatures] }.to_set
                 scopes = Legion::Extensions::Agentic::Imagination::Dream::Helpers::DreamJournal.history_scopes(scope: scope, partition: store.partition_id)
                 # Memory 0.2.8 exposes recent proposals independently of the work window.
                 recent = store.dream_agenda_traces(since: nil, newest: true, scopes: scopes) if store.respond_to?(:dream_agenda_traces)
@@ -552,13 +559,17 @@ module Legion
                   traces: recent || traces, scope: scopes, newest_first: !recent.nil?
                 )
                 data[:compactions] = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Compaction.new(scope: scope).recent
-                data[:compact] = selection[:new_evidence_count].zero? && (!recent.nil? || history.any? || traces.any? do |row|
-                  payload = row[:content_payload]
-                  payload.is_a?(Hash) && payload[:dream_agenda]
-                end)
+                data[:compact] = selection[:new_evidence_count].zero? && (data[:windowed] || history.any? || agenda_history?(traces: traces))
                 log.info("[dream] context selected=#{selection[:evidence].size} new=#{selection[:new_evidence_count]} " \
                          "prior_cycles=#{history.size} prior_narrations=#{selection[:previous_narrations].size} " \
                          "partner_signals=#{selection[:partner_context].size} summaries=#{data[:compactions].size} compact=#{data[:compact]}")
+              end
+
+              def agenda_history?(traces:)
+                traces.any? do |row|
+                  payload = row[:content_payload]
+                  payload.is_a?(Hash) && payload[:dream_agenda]
+                end
               end
 
               def compact_history(store:, results:, scope:, **)

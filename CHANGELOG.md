@@ -16,6 +16,7 @@
 - Reserve space for new measured Mind Growth findings and review changed technical evidence before compacting old work. A proposal cannot count as a successful check.
 - Review the first verified recovery of a failed operation once, without creating another task. An empty store with no technical findings produces no model calls or journal file.
 - Use Memory 0.2.8's rotating local view when available. Commit the selected sources with the window, keep the cursor on failed attempts and compact agenda history chronologically across page boundaries.
+- Include the oldest eligible observation in each rotating page and resume at the first omitted observation. A short history or tightly packed prompt cannot permanently displace the rest of a page.
 
 ## [0.1.19] - 2026-12-22
 

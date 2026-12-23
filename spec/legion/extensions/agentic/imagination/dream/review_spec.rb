@@ -148,6 +148,29 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Client, :isolate
     expect(Dir.children(directory)).to be_empty
   end
 
+  it 'hands Memory the first omitted historical observation on both the first commit and a retry' do
+    ids = [observe(text: first), observe(text: second)]
+    page = store
+    page.define_singleton_method(:dream_history_ids) { ids }
+    page.define_singleton_method(:dream_agenda_traces) { |**| [].lazy }
+    attempts = []
+    page.define_singleton_method(:flush) do |source_ids:, before_trace_id:, **|
+      attempts << [source_ids, before_trace_id]
+      raise IOError, 'unavailable' if attempts.one?
+
+      true
+    end
+    session = client
+    reply(joint)
+    policy = { agentic: { imagination: { dream: { context: { trace_limit: 2, prompt_bytes: 128 } } } } }
+    Legion::Settings.with_overlay(extensions: policy) do
+      expect { session.execute_dream_cycle }.to raise_error(IOError, 'unavailable')
+      expect(session.execute_dream_cycle).to include(success: true)
+    end
+    expect(attempts).to eq([[[ids.first], ids.last]] * 2)
+    expect(requests.first[:input][:evidence]).to contain_exactly(include(evidence: first))
+  end
+
   it 'retires a stale page without replaying the removed evidence or suppressing the write conflict' do
     stale = stub_const('Legion::Extensions::Agentic::Memory::Trace::Helpers::LocalPersistence::StaleWindow', Class.new(StandardError))
     session = client

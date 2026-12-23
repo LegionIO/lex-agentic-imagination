@@ -229,6 +229,11 @@ excerpts are held for reuse until the scan ends.
 With Memory 0.2.8 or later, a cold local dream can read a rotating backlog
 page, recent work and visible linked traces without loading the entire store.
 Memory owns these bounds in `extensions.agentic.memory.dream_window`.
+Imagination caps the size of the rotating page at the positive trace limit.
+It gives the oldest eligible, unreviewed observation the first place before
+ranking other work. A record left out of the packed input becomes the start
+of the next page. This also applies when a sweep takes longer than the
+history window. Repeated excerpts count once.
 An interrupted or rejected model call leaves the cursor in place. At commit,
 Memory checks that the selected observations, work cues and links are still
 current. A changed source invalidates that window. An ordinary write failure

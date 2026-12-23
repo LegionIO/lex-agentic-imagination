@@ -36,6 +36,32 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidenc
     store.write_trace(trace: helper.new_trace(type: :episodic, content_payload: payload, unresolved: true, emotional_intensity: 0.7, **extra))
   end
 
+  it 'makes progress on the oldest unreviewed work even with a higher ranked recent tail' do
+    rows = [trace(id: 1, content: 'hidden', domain_tags: ['owner:other']), trace(id: 2, content: 'older', age: 600),
+            trace(id: 3, content: 'already reviewed', age: 400), trace(id: 4, content: 'deferred', age: 300),
+            trace(id: 5, content: 'recent')]
+    prior = [{ signatures: [Digest::SHA256.hexdigest('already reviewed')], narrative: 'Previous work.' }]
+    with_policy(trace_limit: 2) do
+      selected = described_class.select(traces: rows, unresolved: rows, history: prior, now: now, history_ids: %w[1 2 3 4])
+      expect(selected[:source_ids]).to eq(%w[2 5])
+      expect(selected[:before_trace_id]).to eq('4')
+    end
+  end
+
+  it 'resumes at the first unique record omitted by the encoded budget' do
+    rows = [trace(id: 1, content: 'Older check for the release candidate', age: 500),
+            trace(id: 2, content: 'OLDER check for the release candidate', age: 100),
+            trace(id: 3, content: 'Check the status of the newest build')]
+    with_policy(trace_limit: 3, prompt_bytes: 105) do
+      first = described_class.select(traces: rows, unresolved: rows, history: [], now: now, history_ids: %w[1 2 3])
+      expect(first[:source_ids]).to eq(['1'])
+      expect(first[:before_trace_id]).to eq('3')
+      second = described_class.select(traces: rows, unresolved: rows, history: [first.slice(:signatures)], now: now, history_ids: ['3'])
+      expect(second[:source_ids]).to eq(['3'])
+      expect(second[:before_trace_id]).to be_nil
+    end
+  end
+
   it 'reports selected history positions relative to the latest cycle, skipping duplicates and empty notes' do
     lines = []
     allow(described_class.log).to receive(:debug) { |&event| lines << event.call }
