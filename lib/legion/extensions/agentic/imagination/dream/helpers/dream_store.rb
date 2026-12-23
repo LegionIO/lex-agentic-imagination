@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'concurrent/map'
 require 'legion/logging/helper'
 require 'legion/extensions/agentic/imagination/settings'
 require 'legion/extensions/agentic/imagination/dream/helpers/constants'
@@ -12,6 +13,24 @@ module Legion
           module Helpers
             class DreamStore
               include Legion::Logging::Helper
+
+              # Core, standalone clients and other runner hosts can share the
+              # mixin without depending on any particular constructor.
+              @active = Concurrent::Map.new
+
+              class << self
+                private
+
+                attr_reader :active
+              end
+
+              def self.admit!(owner:, **)
+                active.put_if_absent(owner.object_id, true).nil?
+              end
+
+              def self.release!(owner:, **)
+                active.delete(owner.object_id)
+              end
 
               attr_reader :agenda, :walk_results, :contradictions, :entropy_history
 

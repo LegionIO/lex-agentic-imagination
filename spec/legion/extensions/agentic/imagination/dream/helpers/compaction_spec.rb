@@ -46,6 +46,33 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Compact
     described_class.new(scope: scope).run(traces: rows)
   end
 
+  it 'compacts chronological agenda pages independently of the current work window and resumes within a timestamp tie' do
+    rows = notes(count: 9)
+    stamp = Time.utc(2026, 1, 1, 0, 0, 0, 123_456)
+    rows.first(5).each { |row| row[:created_at] = stamp }
+    page = Object.new
+    queries = []
+    reads = []
+    page.define_singleton_method(:dream_agenda_traces) do |since:, scopes:, newest: false, **|
+      queries << [since, scopes, newest]
+      rows.lazy.select { |row| !since || row[:created_at] >= since }.map do |row|
+        reads << row[:trace_id]
+        row
+      end
+    end
+    policy = { compaction: { batch_size: 2, min_batch_size: 1, max_batches_per_cycle: 2 } }
+    Legion::Settings.with_overlay(extensions: { agentic: { imagination: { dream: policy } } }) do
+      expect(described_class.new(scope: scope).run(store: page, traces: [rows.last])).to include(inputs: 4)
+      expect(reads.length).to eq(6)
+      expect(described_class.new(scope: scope).run(store: page, traces: [rows.last])).to include(inputs: 4)
+      expect(described_class.new(scope: scope).run(store: page, traces: [rows.last])).to include(inputs: 1)
+      expect(described_class.new(scope: scope).run(store: page, traces: [rows.last])).to include(status: :current)
+    end
+    expect(queries.first(2)).to eq([[nil, [scope, nil], false], [stamp, [scope, nil], false]])
+    expected = rows.sort_by { |row| [row[:created_at], Digest::SHA256.hexdigest(row[:trace_id])] }
+    expect(inputs.flat_map { |row| row[:sources] }).to eq(expected.map { |row| row[:content_payload][:description] })
+  end
+
   it 'processes 378 inputs incrementally across fresh clients and never recursively compacts its outputs' do
     rows = notes(count: 378)
     original = rows.map(&:dup)

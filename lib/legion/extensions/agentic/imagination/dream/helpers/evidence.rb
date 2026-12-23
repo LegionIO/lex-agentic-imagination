@@ -34,14 +34,15 @@ module Legion
                   window.each_with_index do |entry, index|
                     entry[:signatures].each { |key| seen[key] = (index + 1).fdiv(window.size) }
                   end
-                  interests = recent_context(traces: traces, config: config)
+                  signals = recent_context(traces: traces, config: config)
+                  interests = signals.keys
                   cues = terms(text: normalize(text: interests.join(' ')))
                   open_ids = unresolved.to_set { |trace| trace[:trace_id] }
                   chosen, oversized = select_records(traces: traces, open_ids: open_ids, cues: cues, seen: seen, config: config, now: now)
                   narratives, signatures = narration_context(history: history, limit: config[:history_limit])
                   groups = { evidence: chosen, partner_context: interests, previous_narrations: narratives }
                   packed = pack(groups: groups, budget: config[:prompt_bytes], lock_evidence: false) { |row| row[:bytes] }
-                  selection = admitted_selection(packed: packed || {}, open_ids: open_ids, seen: seen, history: history)
+                  selection = admitted_selection(packed: packed || {}, open_ids: open_ids, seen: seen, history: history, signals: signals)
                   selection[:narration_signatures] = signatures
                   if selection[:new_evidence_count].zero?
                     unseen = oversized || chosen.any? { |row| !seen.key?(row[:signature]) } ||
@@ -64,7 +65,7 @@ module Legion
 
                 # A proposed check is never an observation, even when Memory
                 # returns it alongside fresh traces after restarting the client.
-                def prior_checks(traces:, scope:, **)
+                def prior_checks(traces:, scope:, newest_first: false, **)
                   dream = Legion::Extensions::Agentic::Imagination.settings[:dream]
                   limits = dream[:context]
                   limit = limits[:previous_checks_limit]
@@ -76,16 +77,17 @@ module Legion
                     payload = agenda_content(trace: trace, scope: scope)
                     next unless payload
 
-                    text = clip(text: payload[:question] || payload[:description], limit: limits[:history_bytes])
+                    text = historical_excerpt(text: payload[:question] || payload[:description], limit: limits[:history_bytes])
                     [timestamp(trace: trace), text] unless text.empty?
                   end
-                  proposals.max_by(limit, &:first).map(&:last).uniq.reverse
+                  rows = newest_first ? proposals.first(limit) : proposals.max_by(limit, &:first)
+                  rows.map(&:last).uniq.reverse
                 end
 
                 def agenda_content(trace:, scope:, legacy: false, **)
                   payload = trace[:content_payload]
                   return unless payload.is_a?(Hash) && payload[:dream_agenda]
-                  return unless payload.fetch(:dream_scope, legacy ? scope : nil) == scope
+                  return unless payload.key?(:dream_scope) ? Array(scope).include?(payload[:dream_scope]) : legacy
                   return if trace[:storage_tier].to_s == 'erased' || private_fields?(payload: payload)
 
                   tags = Array(trace[:domain_tags])
@@ -160,6 +162,20 @@ module Legion
                   text.byteslice(0, limit).scrub('').strip
                 end
 
+                # Earlier journals may predate the result policy used by
+                # Language. Keep their evidence checkpoints without replaying
+                # ineligible generated text. Defense 0.1.13 added this check.
+                def historical_excerpt(text:, limit:, **)
+                  return '' unless text.is_a?(String) && text.valid_encoding?
+
+                  if defined?(Legion::Extensions::Agentic::Defense::EpistemicVigilance.eligible_result?) &&
+                     !Legion::Extensions::Agentic::Defense::EpistemicVigilance.eligible_result?(text: text)
+                    return ''
+                  end
+
+                  clip(text: text, limit: limit)
+                end
+
                 def excerpt(trace:, limit:, fields: CONTENT_FIELDS, **)
                   return unless public_input?(trace: trace)
 
@@ -197,7 +213,7 @@ module Legion
                   [recent.map { |entry| entry[:narrative] }, signatures]
                 end
 
-                def admitted_selection(packed:, open_ids:, seen:, history:)
+                def admitted_selection(packed:, open_ids:, seen:, history:, signals:)
                   admitted = Array(packed[:evidence])
                   selected = admitted.map { |row| row[:trace] }
                   partners = Array(packed[:partner_context])
@@ -212,6 +228,7 @@ module Legion
                   end
                   {
                     evidence:            selected,
+                    source_ids:          selected.map { |trace| trace[:trace_id] } | partners.filter_map { |text| signals.fetch(text).last },
                     unresolved_traces:   selected.select { |trace| open_ids.include?(trace[:trace_id]) },
                     signatures:          signatures,
                     partner_context:     partners,
@@ -331,7 +348,7 @@ module Legion
                 end
 
                 def recent_context(traces:, config:)
-                  return [] if config[:recent_limit].zero?
+                  return {} if config[:recent_limit].zero?
 
                   signals = {}
                   traces.each do |trace|
@@ -342,9 +359,10 @@ module Legion
                     text = excerpt(trace: trace, limit: config[:trace_bytes], fields: PARTNER_FIELDS)
                     next unless text
 
-                    signals[text] = [signals[text], timestamp(trace: trace)].compact.max
+                    at = timestamp(trace: trace)
+                    signals[text] = [at, trace[:trace_id]] if !signals.key?(text) || at > signals[text].first
                   end
-                  signals.max_by(config[:recent_limit]) { |text, at| [at, text] }.map(&:first)
+                  signals.max_by(config[:recent_limit]) { |text, source| [source.first, text] }.to_h
                 end
 
                 def describe(payload:, limit:, fields: CONTENT_FIELDS)

@@ -94,6 +94,97 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Client, :isolate
     expect(store.count).to eq(0)
   end
 
+  it 'still admits a runner mixin with an injected, argument-free store accessor' do
+    memory = Struct.new(:store).new(store)
+    receiver = Object.new.extend(Legion::Extensions::Agentic::Imagination::Dream::Runners::DreamCycle)
+    receiver.define_singleton_method(:memory) { memory }
+    observe(text: first)
+    reply(joint)
+    expect(receiver.execute_dream_cycle).to include(success: true)
+    expect(requests.size).to eq(1)
+  end
+
+  it 'resumes the original page and checks exactly the selected source when a flush is interrupted' do
+    id = observe(text: first)
+    cue = Legion::Extensions::Agentic::Memory::Trace::Helpers::Trace.new_trace(
+      type: :semantic, partition_id: store.partition_id, emotional_intensity: 0.1, confidence: 0.9,
+      content_payload: { objective: 'Keep the index consistent' }
+    )
+    cue_id = store.write_trace(trace: cue)
+    reply(joint)
+    calls = []
+    samples = []
+    page = store
+    memory = Object.new
+    memory.define_singleton_method(:store) do |window: nil, resume: false, **|
+      calls << [window, resume]
+      page
+    end
+    page.define_singleton_method(:dream_agenda_traces) do |scopes:, since:, newest:, **|
+      payload = { dream_scope: scopes.first, dream_agenda: :curious, description: 'Check the old reader.' }
+      [{ trace_type: :semantic, domain_tags: ['dream:curious'], content_payload: payload }].lazy if newest && since.nil?
+    end
+    page.define_singleton_method(:flush) do |source_ids: nil, **|
+      samples << source_ids
+      raise IOError, 'storage unavailable' if samples.one?
+
+      true
+    end
+    session = described_class.new(memory: memory)
+    expect { session.execute_dream_cycle }.to raise_error(IOError, 'storage unavailable')
+    expect(session.execute_dream_cycle.dig(:phases, :consolidation_commit)).to include(recovered: true)
+    expect(requests.size).to eq(1)
+    expect(requests.first[:input][:previous_checks]).to eq(['Check the old reader.'])
+    expect(calls).to eq([[:dream, false], [:dream, true]])
+    expect(samples).to eq([[id, cue_id], [id, cue_id]])
+  end
+
+  it 'leaves the page cursor untouched when the model cannot complete the turn' do
+    observe(text: first)
+    reply(dream_response(content: joint, reason: :max_tokens))
+    store.define_singleton_method(:dream_agenda_traces) { |**| [].lazy }
+    expect(store).not_to receive(:flush)
+    expect(client.execute_dream_cycle).to include(status: :deferred)
+    expect(Dir.children(directory)).to be_empty
+  end
+
+  it 'retires a stale page without replaying the removed evidence or suppressing the write conflict' do
+    stale = stub_const('Legion::Extensions::Agentic::Memory::Trace::Helpers::LocalPersistence::StaleWindow', Class.new(StandardError))
+    session = client
+    observe(text: first)
+    reply(joint)
+    store.define_singleton_method(:dream_agenda_traces) { |**| [].lazy }
+    allow(store).to receive(:flush).and_raise(stale, 'evidence changed')
+
+    expect { session.execute_dream_cycle }.to raise_error(stale, /evidence changed/)
+    expect(session.dream_store.pending_writes?).to be(false)
+    expect(session.dream_store.agenda).to be_empty
+    expect(Dir.children(directory)).to be_empty
+  end
+
+  it 'keeps earlier signatures while excluding old ineligible generated text from new prompts and compaction' do
+    vocabulary = stub_const('Legion::Extensions::Agentic::Defense::EpistemicVigilance', Module.new)
+    allow(vocabulary).to receive(:eligible_result?) { |text:, **| !text.include?('obsolete') }
+    journal = Legion::Extensions::Agentic::Imagination::Dream::Helpers::DreamJournal
+    key = journal.scope(partition: store.partition_id)
+    old = journal.write_entry(results: {}, phase_data: { journal_scope: key, journal_narrative: 'obsolete technical details',
+                                                        signatures: [Digest::SHA256.hexdigest(first.downcase)] })
+    initial_bytes = File.binread(old)
+    previous = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Agenda.to_semantic_traces(
+      agenda_items: [{ type: :curious, content: { description: 'obsolete check' }, weight: 0.8 }],
+      partition_id: store.partition_id, journal_scope: key
+    )
+    store.write_trace(trace: previous.first)
+    observe(text: first)
+    observe(text: second)
+    reply(joint)
+    expect(client.execute_dream_cycle).to include(success: true)
+    expect(requests.first[:input][:evidence]).to eq([{ kind: 'episodic', evidence: second }])
+    expect(requests.first[:message]).not_to include('obsolete')
+    expect(journal.pending(scope: key, cursor: nil, limit: 2).map(&:last)).to eq([reflection])
+    expect(File.binread(old)).to eq(initial_bytes)
+  end
+
   it 'does not checkpoint a rejected reflection or feed it to the next attempt' do
     install_review_clients
     observe(text: first)

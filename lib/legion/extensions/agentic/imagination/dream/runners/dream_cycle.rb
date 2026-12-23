@@ -1,6 +1,5 @@
 # frozen_string_literal: true
 
-require 'concurrent/atomic/atomic_boolean'
 require 'legion/logging'
 require 'legion/extensions/agentic/imagination/settings'
 require 'legion/extensions/agentic/imagination/dream/helpers/agenda'
@@ -22,12 +21,10 @@ module Legion
               include Legion::Logging::Helper
               extend self
 
-              @cycle_active = Concurrent::AtomicBoolean.new(false)
-
               def execute_dream_cycle(**)
                 return shutdown_result(phases: {}) if Legion::Settings[:client][:shutting_down]
 
-                admitted = @cycle_active.make_true
+                admitted = Legion::Extensions::Agentic::Imagination::Dream::Helpers::DreamStore.admit!(owner: self)
                 unless admitted
                   log.debug { 'action=execute_dream_cycle status=deferred reason=cycle_active' }
                   return { success: false, status: :deferred, reason: :cycle_active }
@@ -35,7 +32,7 @@ module Legion
 
                 started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :millisecond)
 
-                store = memory&.store
+                store = memory_window(client: memory)
                 unless store
                   discard_pending_flush!
                   log.warn('[dream] skipping cycle: lex-agentic-memory store unavailable')
@@ -60,10 +57,15 @@ module Legion
                 draft.agenda.concat(prior.agenda)
                 run_phases(store: store, data: {}, dreams: draft, pending: prior)
               rescue StandardError => e
-                log.warn { "action=execute_dream_cycle status=failed error_class=#{e.class} pending_flush=#{!@pending_flush.nil?}" }
+                # Memory 0.2.8 reports an erased or superseded source separately
+                # from ordinary storage failures. Only that window is retired.
+                if defined?(Legion::Extensions::Agentic::Memory::Trace::Helpers::LocalPersistence::StaleWindow) &&
+                   e.is_a?(Legion::Extensions::Agentic::Memory::Trace::Helpers::LocalPersistence::StaleWindow)
+                  discard_pending_flush!
+                end
                 raise
               ensure
-                @cycle_active.make_false if admitted
+                Legion::Extensions::Agentic::Imagination::Dream::Helpers::DreamStore.release!(owner: self) if admitted
                 log.debug { "action=execute_dream_cycle elapsed_ms=#{::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :millisecond) - started}" } if started
               end
 
@@ -103,7 +105,7 @@ module Legion
                     next unless reflection[:status] == :deferred
 
                     log.warn { "action=prepare_journal status=deferred reason=#{reflection.fetch(:reason, :agenda_deferred)}" }
-                    store.flush
+                    store.flush unless data[:windowed]
                     return reflection.merge(success: false, phases: results)
                   end
                   interrupted = false
@@ -112,8 +114,7 @@ module Legion
                   # shutdown or a later phase interrupts us. Explicit nil skips inference.
                   checkpoint_journal!(results: results, phase_data: data, interrupted: interrupted) if committed
                 end
-                store.flush unless committed
-                return shutdown_result(phases: results) if Legion::Settings[:client][:shutting_down]
+                return shutdown_result(phases: results, store: store, windowed: data[:windowed]) if Legion::Settings[:client][:shutting_down]
 
                 log.info("[dream] cycle complete: #{results.keys.join(', ')}")
                 { success: true, status: :completed, phases: results }
@@ -186,6 +187,7 @@ module Legion
                 end
 
                 data[:walk_results] = results
+                data[:source_ids] |= results.flat_map { |result| result[:path] } if data[:source_ids]
                 log.debug { "[dream] association_walk: start=#{start_trace[:trace_id][0..7]} results=#{results.size}" }
                 { walk_results: results, start_trace: start_trace[:trace_id] }
               end
@@ -216,6 +218,7 @@ module Legion
                     resolution: result[:resolution]
                   )
                   data[:signatures] << contradiction[:signature] if data[:signatures]
+                  data[:source_ids] |= ids if data[:source_ids]
                   resolutions << result.merge(
                     domain:    contradiction[:domain],
                     valence_a: contradiction[:valence_a],
@@ -302,14 +305,22 @@ module Legion
                   pending.stage_trace!(item: item, trace: trace)
                 end
                 accepted = staged.take_while { |trace| store.write_trace(trace: trace) }
+                if data[:windowed] && accepted.size < snapshot.size
+                  log.warn { "action=consolidation_commit status=uncommitted staged=#{snapshot.size} accepted=#{accepted.size}" }
+                  return { traces_written: 0, dream_store_cleared: false, error: :trace_write_failed }
+                end
 
                 # SQLite and cache writes can fail at flush. An in-memory or
                 # write-through store may return false or nil on a normal flush.
-                if @cycle_active.true? && accepted.any? && accepted.size == snapshot.size &&
+                if !pending.equal?(dreams) && accepted.any? && accepted.size == snapshot.size &&
                    store.is_a?(Legion::Extensions::Agentic::Memory::Trace::Helpers::Store)
                   remember_pending_flush!(store: store, data: data, traces: accepted)
                 end
-                store.flush
+                if data[:windowed]
+                  store.flush(source_ids: data.fetch(:source_ids))
+                else
+                  store.flush
+                end
                 pending.acknowledge!(items: snapshot.first(accepted.size))
                 if accepted.size < snapshot.size
                   log.warn { "action=consolidation_commit status=partial staged=#{snapshot.size} accepted=#{accepted.size}" }
@@ -387,7 +398,7 @@ module Legion
                 @pending_flush = {
                   store_id: store.object_id, session: session_identity, scope: data.fetch(:journal_scope),
                   ids: traces.map { |trace| trace.fetch(:trace_id) }, signatures: data.fetch(:signatures),
-                  sources: data.fetch(:evidence).map { |row| row.fetch(:trace_id) },
+                  sources: data.fetch(:source_ids), windowed: data[:windowed],
                   started: ::Process.clock_gettime(::Process::CLOCK_MONOTONIC)
                 }
               end
@@ -406,7 +417,7 @@ module Legion
                 end
 
                 # Never reconstruct a forgotten trace or rerun inference on retry.
-                store.flush
+                receipt[:windowed] ? store.flush(source_ids: receipt[:sources]) : store.flush
                 results = { consolidation_commit: { traces_written: receipt[:ids].size, dream_store_cleared: true, recovered: true } }
                 data = { journal_scope: receipt[:scope], signatures: receipt[:signatures], journal_narrative: nil }
                 checkpoint_journal!(results: results, phase_data: data, interrupted: false)
@@ -497,11 +508,23 @@ module Legion
                 @memory ||= Legion::Extensions::Agentic::Memory::Trace::Client.new if defined?(Legion::Extensions::Agentic::Memory::Trace::Client)
               end
 
+              def memory_window(client:)
+                return unless client
+
+                # Memory 0.2.8 can read a bounded window. Older and injected
+                # clients retain their ordinary store and flush behavior.
+                return client.store unless client.method(:store).parameters.include?(%i[key window])
+
+                client.store(window: :dream, resume: !@pending_flush.nil?)
+              end
+
               def identity
                 @identity ||= Legion::Extensions::Agentic::Self::Identity::Client.new if defined?(Legion::Extensions::Agentic::Self::Identity::Client)
               end
 
-              def shutdown_result(phases:, **)
+              def shutdown_result(phases:, store: nil, windowed: false, **)
+                # An interrupted window stays eligible on the next boot.
+                store&.flush unless windowed || phases.key?(:consolidation_commit)
                 log.info("[dream] deferred for shutdown after #{phases.size} phases")
                 { success: false, status: :deferred, reason: :shutting_down, phases: phases }
               end
@@ -521,9 +544,15 @@ module Legion
                 data[:journal_scope] = scope
                 limits = Legion::Extensions::Agentic::Imagination.settings[:dream][:context]
                 data[:reviewed_signatures] = history.last(limits[:selection_window]).flat_map { |entry| entry[:signatures] }.to_set
-                data[:previous_checks] = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.prior_checks(traces: traces, scope: scope)
+                scopes = Legion::Extensions::Agentic::Imagination::Dream::Helpers::DreamJournal.history_scopes(scope: scope, partition: store.partition_id)
+                # Memory 0.2.8 exposes recent proposals independently of the work window.
+                recent = store.dream_agenda_traces(since: nil, newest: true, scopes: scopes) if store.respond_to?(:dream_agenda_traces)
+                data[:windowed] = !recent.nil?
+                data[:previous_checks] = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.prior_checks(
+                  traces: recent || traces, scope: scopes, newest_first: !recent.nil?
+                )
                 data[:compactions] = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Compaction.new(scope: scope).recent
-                data[:compact] = selection[:new_evidence_count].zero? && (history.any? || traces.any? do |row|
+                data[:compact] = selection[:new_evidence_count].zero? && (!recent.nil? || history.any? || traces.any? do |row|
                   payload = row[:content_payload]
                   payload.is_a?(Hash) && payload[:dream_agenda]
                 end)
@@ -534,7 +563,7 @@ module Legion
 
               def compact_history(store:, results:, scope:, **)
                 compactor = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Compaction.new(scope: scope)
-                detail = compactor.run(traces: store.all_traces)
+                detail = compactor.run(traces: store.all_traces, store: store)
                 results[:compaction] = detail
                 log.info("[dream] compaction status=#{detail[:status]} batches=#{detail[:batches]} " \
                          "inputs=#{detail[:inputs]} summaries=#{detail[:summaries]}")
@@ -570,7 +599,7 @@ module Legion
                 return :agenda unless data[:new_evidence_count].zero? && dreams.agenda.empty?
 
                 capacity = Legion::Extensions::Agentic::Imagination.settings[:dream][:agenda_max_items]
-                data.merge!(evidence: [], partner_context: [], unresolved_traces: [], signatures: [])
+                data.merge!(evidence: [], partner_context: [], unresolved_traces: [], signatures: [], source_ids: [])
                 items = review_growth!(limit: capacity, data: data)
                 data[:growth_items] = items.select { |item| item.dig(:content, :evidence) }
                 if data[:growth_items].empty? && Array(data[:verified_outcomes]).empty?

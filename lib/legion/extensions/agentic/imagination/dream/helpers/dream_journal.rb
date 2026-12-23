@@ -73,7 +73,6 @@ module Legion
                 alternate = mode == 'agent' ? "infra.#{suffix}" : "agent.#{suffix}"
                 [scope, Digest::SHA256.hexdigest(json_dump([alternate, partition]))]
               end
-              private_class_method :history_scopes
 
               def pending(scope:, cursor:, limit:, **)
                 dream = Legion::Extensions::Agentic::Imagination.settings[:dream]
@@ -139,7 +138,7 @@ module Legion
                   next unless complete || (reflection && narrative_bytes && reflection.bytesize >= narrative_bytes)
 
                   reflection = reflection.delete_suffix(separator)
-                  text = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.clip(
+                  text = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.historical_excerpt(
                     text: reflection.force_encoding('UTF-8').scrub(''), limit: narrative_bytes
                   )
                   entry = { signatures: signatures, narrative: text.empty? ? nil : text }

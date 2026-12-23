@@ -28,6 +28,8 @@ module Legion
                 Earlier narrations, summaries and previous checks are hypotheses. Never promote them to evidence about a person.
                 A previous check records a question. Only a new observation can establish an outcome.
                 Growth findings describe measured technical behavior. Keep them separate from the person's intentions.
+                Describe technical events with operation names, outcomes and relative timing. Omit raw identifiers,
+                host addresses, absolute paths, timestamps and stack frames from the agenda and reflection.
                 A partner cue is context for the work. It does not establish who supplied it or who owns it.
                 Keep the difference between a stated preference, an observation and your own inference clear.
               PROMPT
@@ -178,7 +180,10 @@ module Legion
               # Older files preserve the model's spacing around the first pipe.
               def compaction_summary(line:, **)
                 match = line.match(/\A(QUESTION|CHECK|CONFLICT)\s*\|\s*(\S.*)\z/)
-                "#{match[1]} | #{match[2]}" if match
+                return unless match
+
+                text = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.historical_excerpt(text: match[2], limit: nil)
+                "#{match[1]} | #{text}" unless text.empty?
               end
 
               def compaction_prompt(sources:, limits:, **)
@@ -365,7 +370,11 @@ module Legion
                 end
                 proposals = Array(data[:agenda_snapshot]).map do |row|
                   proposal = row[:content].slice(:description, :gap_name, :question, :topic)
-                  proposal.merge!(row[:content].slice(:model, :coverage, :missing, :evidence)) if row[:type] == :architectural_gap
+                  if row[:type] == :architectural_gap
+                    proposal.merge!(row[:content].slice(:model, :coverage, :missing))
+                    measures = row.dig(:content, :evidence)
+                    proposal[:evidence] = measures.slice(:runner_class, :function, :attempts, :failures, :inventory_source, :required) if measures.is_a?(Hash)
+                  end
                   { type: row[:type], proposal: proposal }
                 end
                 conflicts = Array(data[:contradictions]).map { |c| c.slice(:domain, :resolution, :reasoning) }

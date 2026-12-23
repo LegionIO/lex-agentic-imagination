@@ -226,6 +226,21 @@ A scan reuses signatures and relevance for identical visible excerpts. It
 checks privacy and ranks each trace separately. At most `context.trace_limit`
 excerpts are held for reuse until the scan ends.
 
+With Memory 0.2.8 or later, a cold local dream can read a rotating backlog
+page, recent work and visible linked traces without loading the entire store.
+Memory owns these bounds in `extensions.agentic.memory.dream_window`.
+An interrupted or rejected model call leaves the cursor in place. At commit,
+Memory checks that the selected observations, work cues and links are still
+current. A changed source invalidates that window. An ordinary write failure
+can retry the same view. Explicitly injected and earlier stores keep their
+existing behavior.
+
+Compaction requests its own chronological stream so a recent work page cannot
+skip older proposals. Entries sharing a timestamp retain their original order
+by digest. Defense 0.1.13 or later checks earlier generated text for eligibility
+before reuse. Ineligible text stays out of subsequent prompts while its
+evidence signatures remain available. No historical file is rewritten.
+
 When the audit selects observations, the association walk starts at the most
 intense eligible observation with a usable public link in the same Memory
 partition. It checks at most `context.trace_limit` candidates and runs one

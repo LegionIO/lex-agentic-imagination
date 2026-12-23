@@ -3,6 +3,7 @@
 require 'digest/sha2'
 require 'fileutils'
 require 'tempfile'
+require 'time'
 require 'legion/logging/helper'
 require 'legion/extensions/agentic/imagination/settings'
 require 'legion/extensions/agentic/imagination/dream/helpers/dream_journal'
@@ -49,7 +50,7 @@ module Legion
                 []
               end
 
-              def run(traces:, **)
+              def run(traces:, store: nil, **)
                 progress = { batches: 0, inputs: 0, summaries: 0 }
                 unless enabled?
                   log.debug { 'action=compact_history status=disabled' }
@@ -63,7 +64,7 @@ module Legion
                     return progress.merge(status: :busy)
                   end
 
-                  pending = sources(traces: traces)
+                  pending = sources(traces: traces, store: store)
                   return progress.merge(status: :deferred) if Legion::Settings[:client][:shutting_down]
                   return progress.merge(status: :current) if pending.empty?
 
@@ -127,13 +128,11 @@ module Legion
                 Dir.each_child(@directory).lazy.grep(pattern).select { |name| File.lstat(File.join(@directory, name)).file? }.max(count)
               end
 
-              def sources(traces:)
+              def sources(traces:, store:)
                 last = files(count: 1).first
                 cursor = last&.delete_prefix("compact-#{@scope}-")&.delete_suffix('.md')
                 capacity = @limits[:batch_size] * @limits[:max_batches_per_cycle]
-                pending = traces.lazy.filter_map do |trace|
-                  source(trace: trace, cursor: cursor)
-                end.min_by(capacity, &:first)
+                pending = pending_agenda(traces: traces, store: store, cursor: cursor, capacity: capacity)
                 journals = Legion::Extensions::Agentic::Imagination::Dream::Helpers::DreamJournal.pending(
                   scope: @scope, cursor: cursor, limit: capacity
                 )
@@ -141,6 +140,27 @@ module Legion
                 selected = (pending + journals).min_by(capacity, &:first)
                 log.debug { "action=compact_history pending=#{selected.size} batch_size=#{@limits[:batch_size]} min_batch=#{@limits[:min_batch_size]}" }
                 selected
+              end
+
+              # A review window can start anywhere in the backlog. Always
+              # compact from the saved cursor and include every tie at the
+              # final microsecond before applying the digest tie-breaker.
+              def pending_agenda(traces:, store:, cursor:, capacity:)
+                if store.respond_to?(:dream_agenda_traces) # Memory 0.2.8 or later
+                  since = Time.strptime("#{cursor.partition('-').first} +0000", '%Y%m%d_%H%M%S_%N %z').utc if cursor
+                  ordered = store.dream_agenda_traces(since: since, scopes: [@scope, nil])
+                end
+                candidates = (ordered || traces).lazy.filter_map { |trace| source(trace: trace, cursor: cursor) }
+                if ordered
+                  total = 0
+                  boundary = nil
+                  candidates = candidates.take_while do |key, _|
+                    total += 1
+                    boundary = key.partition('-').first if total == capacity
+                    !boundary || key.start_with?(boundary)
+                  end
+                end
+                candidates.min_by(capacity, &:first)
               end
 
               def source(trace:, cursor:)
@@ -153,7 +173,7 @@ module Legion
                 key = "#{time}-#{Digest::SHA256.hexdigest(trace[:trace_id].to_s)}"
                 return if cursor && key <= cursor
 
-                text = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.clip(
+                text = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.historical_excerpt(
                   text: payload[:description], limit: @limits[:source_bytes]
                 )
                 [key, text] unless text.empty?
