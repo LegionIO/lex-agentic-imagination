@@ -61,6 +61,9 @@ module Legion
                   "action=resolve_contradiction status=dispatch prompt_bytes=#{prompt.bytesize} system_bytes=#{options[:system].bytesize} " \
                     "max_output_tokens=#{options.dig(:tokens, :max) || :host}"
                 end
+                log.unknown('action=gaia_llm_call source=lex-agentic-imagination operation=resolve_contradiction ' \
+                            "api=chat input_bytes=#{prompt.bytesize} system_bytes=#{options[:system].bytesize} " \
+                            "trace_a_id=#{trace_a[:trace_id]} trace_b_id=#{trace_b[:trace_id]} strategy=#{strategy}")
                 response = llm_chat(message: prompt, **options)
                 text = response_text(response: response, operation: :resolve_contradiction, started: started)
                 result = parse_contradiction_response(text, trace_a, trace_b) if text
@@ -87,6 +90,10 @@ module Legion
                   "action=synthesize_agenda status=dispatch prompt_bytes=#{prompt.bytesize} system_bytes=#{options[:system].bytesize} " \
                     "max_output_tokens=#{options.dig(:tokens, :max) || :host} item_limit=#{limit}"
                 end
+                log.unknown('action=gaia_llm_call source=lex-agentic-imagination operation=synthesize_agenda ' \
+                            "api=chat input_bytes=#{prompt.bytesize} system_bytes=#{options[:system].bytesize} " \
+                            "evidence_candidates=#{Array(context.fetch(:evidence, unresolved_traces)).size} " \
+                            "contradictions=#{Array(contradictions).size} item_limit=#{limit}")
                 response = llm_chat(message: prompt, **options)
                 text = response_text(response: response, operation: :synthesize_agenda, started: started)
                 return :deferred unless text
@@ -111,6 +118,10 @@ module Legion
                   "action=narrate_journal status=dispatch prompt_bytes=#{prompt.bytesize} system_bytes=#{options[:system].bytesize} " \
                     "max_output_tokens=#{options.dig(:tokens, :max) || :host}"
                 end
+                log.unknown('action=gaia_llm_call source=lex-agentic-imagination operation=narrate_journal ' \
+                            "api=chat input_bytes=#{prompt.bytesize} system_bytes=#{options[:system].bytesize} " \
+                            "agenda_items=#{Array(phase_data[:agenda_snapshot]).size} " \
+                            "previous_narrations=#{Array(phase_data[:previous_narrations]).size}")
                 response = llm_chat(message: prompt, **options)
                 response_text(response: response, operation: :narrate_journal, started: started)
               rescue StandardError => e
@@ -134,6 +145,8 @@ module Legion
                   "action=compact_dreams status=dispatch prompt_bytes=#{prompt.bytesize} system_bytes=#{options[:system].bytesize} " \
                     "max_output_tokens=#{options.dig(:tokens, :max) || :host} sources=#{sources.size}"
                 end
+                log.unknown('action=gaia_llm_call source=lex-agentic-imagination operation=compact_dreams ' \
+                            "api=chat input_bytes=#{prompt.bytesize} system_bytes=#{options[:system].bytesize} sources=#{sources.size}")
                 response = llm_chat(message: prompt, **options)
                 text = response_text(response: response, operation: :compact_dreams, started: started)
                 return unless text

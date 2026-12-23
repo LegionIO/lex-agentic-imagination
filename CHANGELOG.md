@@ -5,6 +5,7 @@
 ## [0.1.19] - 2026-12-22
 
 ### Added
+- Emit one native `log.unknown` marker immediately before each contradiction, agenda, journal or compaction chat. Include the operation, input and system byte counts, and relevant trace IDs or context counts. Skipped operations emit no marker.
 - Trace actor selection and direct runner results with lazy debug logging. Dream selection reports the candidate pool, admitted categories and prior cycle offsets.
 - Record model input and response sizes, phase and model durations, agenda decisions, journal writes and compaction progress. Report failed or deferred work without advancing its checkpoint.
 

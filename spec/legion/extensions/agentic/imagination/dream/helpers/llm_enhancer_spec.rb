@@ -7,6 +7,69 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnha
 
   let(:client) { Legion::Extensions::Agentic::Imagination::Dream::Client.new }
 
+  describe 'native model call markers' do
+    let(:agenda) { { unresolved_traces: [], contradictions: [], walk_results: [], entropy: {} } }
+    let(:limits) { { max_summaries_per_batch: 2, summary_bytes: 128 } }
+    let(:pair) do
+      { trace_a: { trace_id: 'first', domain_tags: [:work], content_payload: '成功' },
+        trace_b: { trace_id: 'second', domain_tags: [:work], content_payload: '失敗' }, strategy: :recency_weighted }
+    end
+
+    context 'when dispatched' do
+      let(:markers) { [] }
+
+      before do
+        expect(described_class.log).to(receive(:unknown).once.ordered { |message| markers << message })
+        expect(llm).to receive(:chat).once.ordered do |message:, caller:, system:, **|
+          prefix = "action=gaia_llm_call source=lex-agentic-imagination operation=#{caller[:operation]} api=chat " \
+                   "input_bytes=#{message.bytesize} system_bytes=#{system.bytesize} "
+          expect(markers.fetch(0)).to start_with(prefix)
+          dream_response(content: 'CHECK | Compare results.')
+        end
+      end
+
+      it 'identifies the two traces being compared' do
+        described_class.resolve_contradiction(**pair)
+        expect(markers.first).to include('trace_a_id=first trace_b_id=second strategy=recency_weighted')
+      end
+
+      it 'reports the agenda candidate count and available slots' do
+        context = { evidence: [{ trace_type: :episodic, content_payload: '結果' }] }
+        described_class.synthesize_agenda(**agenda, context: context, limit: 3)
+        expect(markers.first).to include('evidence_candidates=1 contradictions=0 item_limit=3')
+      end
+
+      it 'reports the context supplied for the journal' do
+        described_class.narrate_journal(results: {}, phase_data: { previous_narrations: ['昨日の結果'] })
+        expect(markers.first).to include('agenda_items=0 previous_narrations=1')
+      end
+
+      it 'reports the number of sources in the compaction batch' do
+        described_class.compact(sources: %w[観察 結果], limits: limits)
+        expect(markers.first).to include('operation=compact_dreams', 'sources=2')
+      end
+    end
+
+    it 'stays silent on every path when the service is unavailable' do
+      allow(described_class).to receive(:llm_connected?).and_return(false)
+      expect(described_class.log).not_to receive(:unknown)
+      expect(llm).not_to receive(:chat)
+      expect(described_class.resolve_contradiction(**pair)).to be_nil
+      expect(described_class.synthesize_agenda(**agenda)).to eq(:deferred)
+      expect(described_class.narrate_journal(results: {}, phase_data: {})).to be_nil
+      expect(described_class.compact(sources: ['note'], limits: limits)).to be_nil
+    end
+
+    it 'stays silent for an excluded pair, a full agenda and an oversized batch' do
+      expect(described_class.log).not_to receive(:unknown)
+      expect(llm).not_to receive(:chat)
+      pair[:trace_a][:domain_tags] << 'owner:other'
+      expect(described_class.resolve_contradiction(**pair)).to be_nil
+      expect(described_class.synthesize_agenda(**agenda, limit: 0)).to be_nil
+      expect(described_class.compact(sources: ['note'], limits: limits.merge(prompt_bytes: 1))).to be_nil
+    end
+  end
+
   it 'reports the selected categories and actual prompt bytes while retaining the complete model input' do
     lines = []
     allow(described_class.log).to receive(:debug) { |&event| lines << event.call }
@@ -85,6 +148,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnha
   end
 
   it 'rejects a nonpositive dream output limit before dispatch' do
+    expect(described_class.log).not_to receive(:unknown)
     expect(llm).not_to receive(:chat)
     Legion::Settings.with_overlay(extensions: { agentic: { imagination: { dream: { context: { max_output_tokens: 0 } } } } }) do
       expect { described_class.narrate_journal(results: {}, phase_data: {}) }.to raise_error(ArgumentError, /max_output_tokens/)
@@ -170,6 +234,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnha
 
   it 'lets the original provider failure reach the runner' do
     error = Legion::LLM::LLMError.new('provider unavailable')
+    expect(described_class.log).to receive(:unknown).with(a_string_including('operation=synthesize_agenda')).once
     allow(llm).to receive(:chat).and_raise(error)
     expect(described_class).not_to receive(:handle_exception)
     expect { client.phase_agenda_formation }.to(raise_error { |raised| expect(raised).to equal(error) })
