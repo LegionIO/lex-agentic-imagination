@@ -11,7 +11,7 @@ jobs:
     uses: LegionIO/.github/.github/workflows/ci.yml@main
     with:
       companion-gems: >-
-        ${{ github.event_name == 'pull_request' && '{"legion-llm":{"repository":"LegionIO/legion-llm","ref":"d07924412f88df78553ce56083cb18809b4649b5"},"lex-agentic-memory":{"repository":"LegionIO/lex-agentic-memory","ref":"15d9c65a7fd6fb5e25048c452bbe8978890b35d9"}}' || '{}' }}
+        ${{ github.event_name == 'pull_request' && '{"legion-llm":{"repository":"LegionIO/legion-llm","ref":"b4805b32792e5a0efdf43d83f95cd6f751a674b9"},"lex-llm":{"repository":"LegionIO/lex-llm","ref":"0dfba89882cb41f845fbb64404923f7cfa533eba"},"lex-agentic-memory":{"repository":"LegionIO/lex-agentic-memory","ref":"79773709d9221693c2faf787e4a23229629e6964"},"lex-agentic-language":{"repository":"LegionIO/lex-agentic-language","ref":"d6a6714c180c486b56990eb3125ff7cce9c5ede4"},"lex-agentic-defense":{"repository":"LegionIO/lex-agentic-defense","ref":"a670db039e35d06f30fbeda6361c7d1c71783f4e"}}' || '{}' }}
 
   excluded-files:
     uses: LegionIO/.github/.github/workflows/excluded-files.yml@main
@@ -20,7 +20,7 @@ jobs:
     uses: LegionIO/.github/.github/workflows/security-scan.yml@main
     with:
       companion-gems: >-
-        ${{ github.event_name == 'pull_request' && '{"legion-llm":{"repository":"LegionIO/legion-llm","ref":"d07924412f88df78553ce56083cb18809b4649b5"},"lex-agentic-memory":{"repository":"LegionIO/lex-agentic-memory","ref":"15d9c65a7fd6fb5e25048c452bbe8978890b35d9"}}' || '{}' }}
+        ${{ github.event_name == 'pull_request' && '{"legion-llm":{"repository":"LegionIO/legion-llm","ref":"b4805b32792e5a0efdf43d83f95cd6f751a674b9"},"lex-llm":{"repository":"LegionIO/lex-llm","ref":"0dfba89882cb41f845fbb64404923f7cfa533eba"},"lex-agentic-memory":{"repository":"LegionIO/lex-agentic-memory","ref":"79773709d9221693c2faf787e4a23229629e6964"},"lex-agentic-language":{"repository":"LegionIO/lex-agentic-language","ref":"d6a6714c180c486b56990eb3125ff7cce9c5ede4"},"lex-agentic-defense":{"repository":"LegionIO/lex-agentic-defense","ref":"a670db039e35d06f30fbeda6361c7d1c71783f4e"}}' || '{}' }}
 
   version-changelog:
     uses: LegionIO/.github/.github/workflows/version-changelog.yml@main
