@@ -286,6 +286,10 @@ module Legion
                 entropy = results[:identity_entropy_check] || phase_data[:entropy] || {}
                 lines << '## Phase 4: Identity Entropy'
                 lines << ''
+                if entropy[:status] == :skipped
+                  lines << "Skipped (#{entropy[:reason]})." << ''
+                  return
+                end
                 lines << "- Classification: #{entropy[:classification]}"
                 lines << "- Trend: #{entropy[:trend]}"
                 lines << "- Entropy value: #{entropy[:entropy]&.round(4)}"

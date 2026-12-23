@@ -66,6 +66,15 @@ task generation enabled and relationship checks disabled. The job engine
 emits `task.failed` for failures. It records `task.exception` for a raised
 exception when Data is connected and the function is registered.
 
+The public timer has no direct observations of the partner's behavior. It
+reports the identity check as skipped and leaves the entropy history alone.
+Local callers with an established Self baseline can pass current numeric
+measurements under `identity_observations:` to `execute_dream_cycle`, or
+`observations:` to `phase_identity_entropy_check`. Only previously observed
+dimensions with values from 0 through 1 contribute. The caller retains
+ownership of the baseline. Neither the prompt nor the journal includes the
+supplied measurement fields.
+
 All dream operations use `Legion::LLM::Helper#llm_chat` and request
 plain text with tools and debate disabled. Executive owns tool-assisted work
 for approved goals. A public dream cannot dispatch a tool or act for a person.

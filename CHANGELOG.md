@@ -10,6 +10,7 @@
 - Limit each cycle to distinct public contradiction pairs. Stop after the configured count and recheck the shutdown state before applying a model verdict.
 - Use independent atomic admission for the scheduled runner and each standalone client. A second invocation can defer immediately while the first is waiting for inference.
 - Keep runner mixins compatible with hosts that do not call the standalone client constructor. Respect the existing Defense policy for historical generated text while retaining evidence checkpoints.
+- Skip the identity check without a measured baseline and current observations. A scheduled public dream no longer appends a synthetic neutral sample to the partner's entropy history.
 
 ### Changed
 - Request a combined agenda and reflection by default. A completed agenda without a reflection still uses the separate journal request. The normal Legion LLM helper continues to select the route.

@@ -401,10 +401,31 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Runners::DreamCy
   end
 
   describe '#phase_identity_entropy_check' do
-    it 'returns entropy assessment' do
+    it 'retains the assessment fields but records no neutral samples for missing measurements' do
       result = client.phase_identity_entropy_check
-      expect(result).to have_key(:entropy)
-      expect(result).to have_key(:classification)
+      expect(result).to include(status: :skipped, meaningful: false, reason: :no_observations, entropy: nil, classification: nil, trend: nil)
+      expect(identity_client.identity_status[:entropy_history_size]).to eq(0)
+      expect(client.dream_store.entropy_history).to be_empty
+    end
+
+    it 'keeps unmeasured dimensions, invalid scores and work traces out of identity history' do
+      expect(identity_client).not_to receive(:check_entropy)
+      expect(client.phase_identity_entropy_check(observations: { temporal_patterns: 0.6 })).to include(reason: :no_baseline)
+      expect(client.phase_identity_entropy_check(observations: { unsupported: 0.2, temporal_patterns: Float::NAN }))
+        .to include(reason: :no_observations)
+      memory_store.write_trace(trace: trace_helper.new_trace(type: :episodic, content_payload: { outcome: 'A fresh startup failed' }))
+      expect(client.execute_dream_cycle.dig(:phases, :identity_entropy_check)).to include(status: :skipped, reason: :no_observations)
+      directory = Legion::Extensions::Agentic::Imagination.settings[:dream][:journal_directory]
+      expect(File.read(Dir.glob(File.join(directory, 'dream-*.md')).fetch(0))).to include('Skipped (no_observations).')
+    end
+
+    it 'checks explicit local measurements against recorded dimensions only, without observing them twice' do
+      identity_client.observe_behavior(dimension: :vocabulary_patterns, value: 0.5)
+      expect(identity_client).to receive(:check_entropy).with(observations: { vocabulary_patterns: 0.8 }).once.and_call_original
+      explicit = { vocabulary_patterns: 0.8, temporal_patterns: 0.6, emotional_response: -1, unrelated: 0.7 }.freeze
+      result = client.execute_dream_cycle(identity_observations: explicit)
+      expect(result.dig(:phases, :identity_entropy_check)).to include(entropy: a_value_between(0, 1), classification: :normal, trend: :stable)
+      expect(identity_client.identity_status).to include(observation_count: 1, entropy_history_size: 1)
     end
   end
 

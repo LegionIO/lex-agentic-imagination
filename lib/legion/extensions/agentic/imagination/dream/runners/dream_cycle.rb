@@ -21,7 +21,7 @@ module Legion
               include Legion::Logging::Helper
               extend self
 
-              def execute_dream_cycle(**)
+              def execute_dream_cycle(identity_observations: nil, **)
                 return shutdown_result(phases: {}) if Legion::Settings[:client][:shutting_down]
 
                 admitted = Legion::Extensions::Agentic::Imagination::Dream::Helpers::DreamStore.admit!(owner: self)
@@ -55,7 +55,9 @@ module Legion
                 prior.expire_stale!
                 draft = Legion::Extensions::Agentic::Imagination::Dream::Helpers::DreamStore.new
                 draft.agenda.concat(prior.agenda)
-                run_phases(store: store, data: {}, dreams: draft, pending: prior)
+                data = {}
+                data[:identity_observations] = identity_observations if identity_observations.is_a?(Hash) && identity_observations.any?
+                run_phases(store: store, data: data, dreams: draft, pending: prior)
               rescue StandardError => e
                 # Memory 0.2.8 reports an erased or superseded source separately
                 # from ordinary storage failures. Only that window is retired.
@@ -235,20 +237,35 @@ module Legion
                 { detected: detected.size, resolutions: resolutions }
               end
 
-              def phase_identity_entropy_check(data: phase_data, dreams: dream_store, **)
-                unless identity
-                  log.warn('[dream] skipping identity_entropy_check: lex-agentic-self not available')
-                  return { status: :skipped, reason: :identity_not_available }
-                end
+              def phase_identity_entropy_check(data: phase_data, dreams: dream_store, observations: nil, **)
+                data.delete(:entropy)
+                measurements = observations || data.delete(:identity_observations)
+                return unmeasured_identity(reason: :no_observations) unless measurements.is_a?(Hash) && measurements.any?
+                return unmeasured_identity(reason: :identity_not_available) unless identity
 
-                result = identity.check_entropy(observations: {})
+                # Use only explicit measurements against observed dimensions.
+                # Public traces, prior dreams and technical outcomes cannot supply them.
+                model = identity.identity_status.fetch(:model)
+                current = measurements.slice(*model.keys).select do |_, value|
+                  value.is_a?(Numeric) && value.real? && value.finite? && value.between?(0, 1)
+                end
+                return unmeasured_identity(reason: :no_observations) if current.empty?
+
+                current.select! { |name, _| model.fetch(name).fetch(:observations).positive? }
+                return unmeasured_identity(reason: :no_baseline) if current.empty?
+
+                result = identity.check_entropy(observations: current)
+                return result if result[:meaningful] == false
+
                 dreams.record_entropy(
                   entropy:        result[:entropy],
                   classification: result[:classification],
                   trend:          result[:trend]
                 )
                 data[:entropy] = result
-                log.debug { "[dream] identity_entropy: #{result[:classification]} trend=#{result[:trend]}" }
+                log.debug do
+                  "action=identity_entropy status=completed dimensions=#{current.size} classification=#{result[:classification]} trend=#{result[:trend]}"
+                end
                 result
               end
 
@@ -377,6 +394,11 @@ module Legion
               end
 
               private
+
+              def unmeasured_identity(reason:)
+                log.debug { "action=identity_entropy status=skipped reason=#{reason}" }
+                { status: :skipped, meaningful: false, reason: reason, entropy: nil, classification: nil, trend: nil, in_range: nil }
+              end
 
               def narrate_prepared(data:, narrative:)
                 # Language 0.1.18 can record an already completed reply without
@@ -614,7 +636,7 @@ module Legion
                 items = review_growth!(limit: capacity, data: data)
                 data[:growth_items] = items.select { |item| item.dig(:content, :evidence) }
                 if data[:growth_items].empty? && Array(data[:verified_outcomes]).empty?
-                  return :compact if data[:compact]
+                  return :compact if data[:compact] && !data[:identity_observations]
 
                   data[:empty_review] = true
                   log.debug { 'action=review_growth status=skipped reason=no_current_observations' }
