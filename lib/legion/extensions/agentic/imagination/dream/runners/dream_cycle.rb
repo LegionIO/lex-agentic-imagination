@@ -605,31 +605,39 @@ module Legion
                 { success: false, status: :deferred, reason: :shutting_down, phases: phases }
               end
 
-              def select_context!(store:, data:, traces:, unresolved:, **)
-                scope = Legion::Extensions::Agentic::Imagination::Dream::Helpers::DreamJournal.scope(partition: store.partition_id)
-                history = Legion::Extensions::Agentic::Imagination::Dream::Helpers::DreamJournal.recent(scope: scope, partition: store.partition_id)
+              def select_evidence(store:, traces:, unresolved:, history:, scopes:, **)
                 # The 0.2.8 Memory window exposes only its visible backlog, in cursor order.
                 history_ids = store.dream_history_ids if store.respond_to?(:dream_history_ids)
                 selection = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.select(
                   traces: traces, unresolved: unresolved, history: history, history_ids: history_ids
-                )
-                if selection[:prompt_too_small]
-                  log.warn { 'action=select_context status=rejected reason=prompt_too_small' }
-                  raise ArgumentError, 'dream.context.prompt_bytes cannot fit the selected evidence'
+                ) do |signatures, since|
+                  Legion::Extensions::Agentic::Imagination::Dream::Helpers::DreamJournal.reviewed(scopes: scopes, signatures: signatures, since: since)
                 end
+                return selection unless selection[:prompt_too_small]
 
+                log.warn { 'action=select_context status=rejected reason=prompt_too_small' }
+                raise ArgumentError, 'dream.context.prompt_bytes cannot fit the selected evidence'
+              end
+
+              def select_context!(store:, data:, traces:, unresolved:, **)
+                scope = Legion::Extensions::Agentic::Imagination::Dream::Helpers::DreamJournal.scope(partition: store.partition_id)
+                history = Legion::Extensions::Agentic::Imagination::Dream::Helpers::DreamJournal.recent(scope: scope, partition: store.partition_id)
+                scopes = Legion::Extensions::Agentic::Imagination::Dream::Helpers::DreamJournal.history_scopes(scope: scope, partition: store.partition_id)
+                selection = select_evidence(store: store, traces: traces, unresolved: unresolved, history: history, scopes: scopes)
                 data.merge!(selection)
                 data[:journal_scope] = scope
+                data[:history_scopes] = scopes
                 data[:reviewed_signatures] = history.last(Legion::Extensions::Agentic::Imagination.settings[:dream][:context][:selection_window])
                                                     .flat_map { |entry| entry[:signatures] }.to_set
-                scopes = Legion::Extensions::Agentic::Imagination::Dream::Helpers::DreamJournal.history_scopes(scope: scope, partition: store.partition_id)
                 # Memory 0.2.8 exposes recent proposals independently of the work window.
                 recent = store.dream_agenda_traces(since: nil, newest: true, scopes: scopes) if store.respond_to?(:dream_agenda_traces)
                 data[:windowed] = !recent.nil?
                 data[:previous_checks] = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.prior_checks(
                   traces: recent || traces, scope: scopes, newest_first: !recent.nil?
                 )
-                data[:compactions] = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Compaction.new(scope: scope).recent
+                data[:compactions] = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Compaction.new(
+                  scope: scope, partition: store.partition_id
+                ).recent
                 data[:compact] = selection[:new_evidence_count].zero? && (data[:windowed] || history.any? || agenda_history?(traces: traces))
                 log.info("[dream] context selected=#{selection[:evidence].size} new=#{selection[:new_evidence_count]} " \
                          "prior_cycles=#{history.size} prior_narrations=#{selection[:previous_narrations].size} " \
@@ -644,7 +652,7 @@ module Legion
               end
 
               def compact_history(store:, results:, scope:, **)
-                compactor = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Compaction.new(scope: scope)
+                compactor = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Compaction.new(scope: scope, partition: store.partition_id)
                 detail = compactor.run(traces: store.all_traces, store: store)
                 results[:compaction] = detail
                 log.info("[dream] compaction status=#{detail[:status]} batches=#{detail[:batches]} " \
@@ -730,7 +738,7 @@ module Legion
                 result = Legion::Extensions::MindGrowth::Runners::DreamIdeation.dream_agenda_items
                 return [] unless result[:success]
 
-                reviewed = data[:reviewed_signatures]
+                reviewed = reviewed_growth(result: result, data: data)
                 # A successful tracked invocation can settle a prior technical
                 # check. Its receipt is context, never a new agenda item.
                 recoveries = result.fetch(:recoveries, []).reject { |row| reviewed&.include?(row.fetch(:recovery_id)) }.first(limit)
@@ -742,11 +750,32 @@ module Legion
                   reviewed&.include?(Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.growth_signature(content: item.fetch(:content)))
                 end
                 items.max_by(limit) { |item| [item.dig(:content, :evidence) ? 1 : 0, item.fetch(:weight)] }
-              rescue ArgumentError, NameError, TypeError, KeyError, FrozenError => e
+              rescue ArgumentError, NameError, TypeError, KeyError, FrozenError, IOError, SystemCallError => e
                 raise e
               rescue StandardError => e
                 handle_exception(e, level: :warn, operation: :dream_agenda_items)
                 []
+              end
+
+              # A tracked failure or recovery has an immutable receipt. Its
+              # disappearance from the prompt does not create a new result.
+              def reviewed_growth(result:, data:, **)
+                reviewed = data[:reviewed_signatures]
+                return reviewed unless reviewed && data[:history_scopes]
+
+                receipts = result.fetch(:recoveries, []).to_set { |row| row.fetch(:recovery_id) }
+                result.fetch(:items).each do |item|
+                  next unless item.dig(:content, :evidence)
+
+                  receipts << Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.growth_signature(content: item.fetch(:content))
+                end
+                unseen = receipts - reviewed
+                return reviewed if unseen.empty?
+
+                matching = Legion::Extensions::Agentic::Imagination::Dream::Helpers::DreamJournal.reviewed(
+                  scopes: data[:history_scopes], signatures: unseen, since: 0
+                )
+                reviewed.merge(matching.keys)
               end
 
               def promote_novel_associations(store:, data:)

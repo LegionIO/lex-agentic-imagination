@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.1.22] - 2026-12-23
+
+### Fixed
+- Finish reviewing a backlog that spans more cycles than the prompt history. Check earlier journal headers for matching observations, work cues and measured outcomes. A later occurrence of the same text stays eligible after the selection window.
+- Resume unscoped legacy note compaction when the same verified process identity switches between agent and infra modes. Keep each mode's own agenda and journal checkpoints independent.
+
 ## [0.1.21] - 2026-12-23
 
 ### Fixed

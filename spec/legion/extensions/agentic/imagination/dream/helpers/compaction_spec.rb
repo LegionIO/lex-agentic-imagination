@@ -73,6 +73,39 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Compact
     expect(inputs.flat_map { |row| row[:sources] }).to eq(expected.map { |row| row[:content_payload][:description] })
   end
 
+  it 'shares only legacy progress on a verified mode switch and retains each scoped backlog' do
+    identity = stub_const('Legion::Identity::Process', Module.new)
+    stub_const('Legion::Mode', Module.new)
+    journal = Legion::Extensions::Agentic::Imagination::Dream::Helpers::DreamJournal
+    rows = notes(count: 6)
+    scopes = {}
+    %i[agent infra].each do |mode|
+      name = "#{mode}.sam.desktop"
+      allow(identity).to receive_messages(resolved?: true, queue_prefix: name, mode: mode)
+      Legion::Settings.with_overlay(client: { name: name }) do
+        scopes[mode] = journal.scope(partition: 'work')
+      end
+    end
+    rows.first[:content_payload][:dream_scope] = scopes[:infra]
+    rows[1][:content_payload][:dream_scope] = scopes[:infra]
+
+    run = lambda do |mode|
+      name = "#{mode}.sam.desktop"
+      allow(identity).to receive_messages(resolved?: true, queue_prefix: name, mode: mode)
+      Legion::Settings.with_overlay(client: { name: name }) do
+        client = described_class.new(scope: scopes.fetch(mode), partition: 'work')
+        expect(client.recent).to eq(reply.lines(chomp: true)) if mode == :infra
+
+        client.run(traces: rows)
+      end
+    end
+    expect(run.call(:agent)).to include(inputs: 4)
+    expect(run.call(:infra)).to include(inputs: 2)
+    %i[agent infra].each { |mode| expect(run.call(mode)).to include(status: :current) }
+    expect(inputs.map { |row| row[:sources] }).to eq([['note 2', 'note 3', 'note 4', 'note 5'], ['note 0', 'note 1']])
+    expect(described_class.new(scope: 'b' * 64, partition: 'work').recent).to be_empty
+  end
+
   it 'processes 378 inputs incrementally across fresh clients and never recursively compacts its outputs' do
     rows = notes(count: 378)
     original = rows.map(&:dup)

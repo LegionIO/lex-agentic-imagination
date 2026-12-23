@@ -5,7 +5,7 @@ Domain consolidation gem for imagination, creativity, and offline simulation. Bu
 ## Overview
 
 **Gem**: `lex-agentic-imagination`
-**Version**: 0.1.21
+**Version**: 0.1.22
 **Namespace**: `Legion::Extensions::Agentic::Imagination`
 
 Imagination disables remote invocation and MCP tool discovery at the extension
@@ -216,6 +216,14 @@ work cues such as objectives, constraints and outcomes. The model receives the
 same sample in agenda formation and narration. The narration also receives this
 cycle's proposed checks. An agenda item never clears an unresolved source.
 
+A backlog can take more cycles to review than `context.selection_window`.
+The selector checks older journal headers for the current observations and
+work cues. It reads evidence signatures and compares the journal date with
+the original event time. Reinforcing the same record cannot restart its
+review. A later event with the same wording can qualify once the recent
+window has passed. A changed failure receipt or a tracked recovery can
+also prompt a new review. Older prose stays out of the prompt.
+
 Earlier proposed checks are read from semantic agenda traces carrying the
 same journal scope. They appear under `previous_checks`, separate from new
 observations. A new outcome can challenge an earlier proposal after restart.
@@ -303,6 +311,10 @@ When the remaining material is earlier dream output, the actor groups notes
 into bounded chronological batches. Each batch can produce several questions,
 checks or conflicts. A successfully written `compact-*.md` journal file marks
 the last source processed. Retain these files to retain progress across restarts.
+When the host verifies the same owner, machine and Memory partition in
+agent and infra modes, the later checkpoint applies to the legacy notes
+visible in both modes. Each mode retains its own position for scoped notes
+and journal entries. Other owners and machines stay separate.
 Late imports older than the saved position are outside the forward scan.
 Compaction leaves the source notes intact, creates no agenda traces, and never
 feeds its own summaries into another compaction. A failed batch remains pending.

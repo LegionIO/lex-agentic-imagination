@@ -87,6 +87,61 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Client, :isolate
                                              previous_checks: [check], previous_narrations: [reflection])
   end
 
+  it 'finishes a rotating sweep longer than the prompt window and still notices a later occurrence' do
+    observations = [first, second, 'The alternate storage adapter also passed.']
+    ids = observations.map { |text| observe(text: text) }
+    store.define_singleton_method(:dream_history_ids) { ids.dup }
+    policy = { context: { selection_window: 2, history_limit: 1, trace_limit: 1 }, compaction: { enabled: false } }
+    reply(*Array.new(5) { |i| "#{agenda}\nREFLECTION: I need to verify observation #{i}." })
+    Legion::Settings.with_overlay(extensions: { agentic: { imagination: { dream: policy } } }) do
+      observations.each { expect(client.execute_dream_cycle).to include(success: true, status: :completed) }
+      store.write_trace(trace: store.trace(trace_id: ids.first).merge(last_reinforced: Time.now.utc))
+      expect(client.execute_dream_cycle).to include(status: :disabled)
+      expect(requests.map { |request| request.dig(:input, :evidence, 0, :evidence) }).to eq(observations)
+      expect(requests.last.dig(:input, :previous_narrations)).to eq(['I need to verify observation 1.'])
+
+      ids << observe(text: first)
+      expect(client.execute_dream_cycle).to include(status: :completed)
+      expect(requests.last.dig(:input, :evidence)).to eq([{ kind: 'episodic', evidence: first }])
+      expect(client.execute_dream_cycle).to include(status: :disabled)
+      expect(requests.size).to eq(4)
+    end
+  end
+
+  it 'lets a complete Memory client reach low-ranked work after earlier selections leave the prompt' do
+    observations = Array.new(5) { |i| "Trial #{i} produced a distinct result." }
+    observations.each { |text| observe(text: text) }
+    policy = { context: { selection_window: 2, history_limit: 1, trace_limit: 1 }, compaction: { enabled: false } }
+    reply(*Array.new(6) { |i| "#{agenda}\nREFLECTION: Verify this observation on attempt #{i}." })
+    Legion::Settings.with_overlay(extensions: { agentic: { imagination: { dream: policy } } }) do
+      observations.each { expect(client.execute_dream_cycle).to include(status: :completed) }
+      expect(requests.map { |request| request.dig(:input, :evidence, 0, :evidence) }).to match_array(observations)
+      expect(client.execute_dream_cycle).to include(status: :disabled)
+    end
+  end
+
+  it 'does not restart a review for an old work cue when fresh work enters the page' do
+    cue = Legion::Extensions::Agentic::Memory::Trace::Helpers::Trace.new_trace(
+      type: :semantic, partition_id: store.partition_id, emotional_intensity: 0.1, confidence: 0.9, content_payload: { objective: 'Check the reader' }
+    )
+    ids = [store.write_trace(trace: cue)]
+    store.define_singleton_method(:dream_history_ids) { ids.dup }
+    policy = { context: { selection_window: 1, history_limit: 1 }, compaction: { enabled: false } }
+    reply(joint, joint, joint)
+    Legion::Settings.with_overlay(extensions: { agentic: { imagination: { dream: policy } } }) do
+      expect(client.execute_dream_cycle).to include(status: :completed)
+      expect(requests.first.dig(:input, :partner_context)).to eq(['objective: Check the reader'])
+      journal = Legion::Extensions::Agentic::Imagination::Dream::Helpers::DreamJournal
+      key = journal.scope(partition: store.partition_id)
+      journal.write_entry(results: {}, phase_data: { journal_scope: key, signatures: [], journal_narrative: 'Another check.' })
+      expect(client.execute_dream_cycle).to include(status: :disabled)
+      ids << observe(text: second)
+      expect(client.execute_dream_cycle).to include(status: :completed)
+      expect(requests.size).to eq(2)
+      expect(requests.last.dig(:input, :evidence)).to eq([{ kind: 'episodic', evidence: second }])
+    end
+  end
+
   it 'never invents an agenda, reflection or journal for an empty store' do
     expect(llm).not_to receive(:chat)
     expect(client.execute_dream_cycle).to include(success: true, status: :completed)
@@ -300,6 +355,13 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Client, :isolate
       allow(growth).to receive(:dream_agenda_items).and_return(success: true, items: [finding])
     end
 
+    def unrelated_review
+      journal = Legion::Extensions::Agentic::Imagination::Dream::Helpers::DreamJournal
+      key = journal.scope(partition: store.partition_id)
+      journal.write_entry(results: {}, phase_data: { journal_scope: key, signatures: [Digest::SHA256.hexdigest('other work')],
+                                                    journal_narrative: 'Reviewed a different operation.' })
+    end
+
     it 'reserves a measured check before asking for the remaining slots without replacing pending work' do
       observe(text: first)
       session = client
@@ -316,8 +378,10 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Client, :isolate
 
     it 'reviews a changed technical receipt during compaction with no fabricated conversation or repeated gap' do
       reply('The initial recovery check failed.', 'The second receipt reports a new failure.')
-      Legion::Settings.with_overlay(extensions: { agentic: { imagination: { dream: { compaction: { enabled: false } } } } }) do
+      policy = { context: { selection_window: 1 }, compaction: { enabled: false } }
+      Legion::Settings.with_overlay(extensions: { agentic: { imagination: { dream: policy } } }) do
         expect(client.execute_dream_cycle.dig(:phases, :consolidation_commit)).to include(traces_written: 1)
+        unrelated_review
         expect(client.execute_dream_cycle[:phases]).to have_key(:compaction)
         finding[:content][:evidence] = finding[:content][:evidence].merge(failures: 2, evidence_ids: %w[event-a event-b])
         expect(client.execute_dream_cycle.dig(:phases, :consolidation_commit)).to include(traces_written: 1)
@@ -333,19 +397,20 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Client, :isolate
     it 'uses a tracked recovery once and preserves the question as history without inventing another task' do
       recovery = { recovery_id: Digest::SHA256.hexdigest('first-success'), description: 'The tracked index check now succeeds.' }
       reply('Investigate the index failure.', 'The recovery check has now succeeded.')
-      policy = { agentic: { imagination: { dream: { compaction: { enabled: false } } } } }
+      policy = { agentic: { imagination: { dream: { context: { selection_window: 1 }, compaction: { enabled: false } } } } }
       Legion::Settings.with_overlay(extensions: policy) do
         expect(client.execute_dream_cycle.dig(:phases, :consolidation_commit)).to include(traces_written: 1)
         allow(Legion::Extensions::MindGrowth::Runners::DreamIdeation)
           .to receive(:dream_agenda_items).and_return(success: true, items: [], recoveries: [recovery])
         expect(client.execute_dream_cycle.dig(:phases, :consolidation_commit)).to include(traces_written: 0)
+        expect(File.read(Dir.glob(File.join(directory, 'dream-*.md')).max)).to include('Verified technical outcomes', recovery[:description])
+        unrelated_review
         expect(client.execute_dream_cycle[:phases]).to have_key(:compaction)
       end
       expect(requests.map { |r| r[:operation] }).to eq(%i[narrate_journal narrate_journal])
       prompt = requests.last[:input]
       expect(prompt).to include(verified_outcomes: [recovery[:description]], previous_checks: [finding[:content][:question]])
       expect(prompt.keys).not_to include(:partner_context, :evidence, :proposed_checks)
-      expect(File.read(Dir.glob(File.join(directory, 'dream-*.md')).max)).to include('Verified technical outcomes', recovery[:description])
       expect(store.count).to eq(1)
     end
 

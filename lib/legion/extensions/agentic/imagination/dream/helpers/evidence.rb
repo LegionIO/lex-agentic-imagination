@@ -26,16 +26,19 @@ module Legion
               CONTENT_FIELDS = (PARTNER_FIELDS + %i[summary topic description text event task question action content observation]).freeze
 
               class << self
-                def select(traces:, unresolved:, history:, history_ids: nil, now: Time.now.utc, **)
+                def select(traces:, unresolved:, history:, history_ids: nil, now: Time.now.utc, **, &archive)
                   config = Legion::Extensions::Agentic::Imagination.settings[:dream][:context]
                   validate!(config: config)
                   window = history.last(config[:selection_window])
                   seen = recent_signatures(window: window)
                   backlog = Array(history_ids).to_h { |id| [id, nil] }
                   signals = recent_context(traces: traces, config: config)
+                  open_ids = unresolved.to_set { |trace| trace[:trace_id] }
+                  if archive && window.any? && window.size == config[:selection_window]
+                    traces = unreviewed_sources(traces: traces, signals: signals, seen: seen, open_ids: open_ids, config: config, &archive)
+                  end
                   interests = signals.keys
                   cues = terms(text: normalize(text: interests.join(' ')))
-                  open_ids = unresolved.to_set { |trace| trace[:trace_id] }
                   chosen, oversized = select_records(traces: traces, open_ids: open_ids, cues: cues, seen: seen, config: config, now: now, backlog: backlog)
                   narratives, signatures = narration_context(history: history, limit: config[:history_limit])
                   groups = { evidence: chosen, partner_context: interests, previous_narrations: narratives }
@@ -215,6 +218,44 @@ module Legion
                   nil
                 end
 
+                # A sweep can outlive the prompt window. Compare old receipts
+                # with the event time, never with later reinforcement.
+                def unreviewed_sources(traces:, signals:, seen:, open_ids:, config:)
+                  candidates = archive_candidates(traces: traces, signals: signals, seen: seen, open_ids: open_ids, config: config)
+                  return traces if candidates.empty?
+
+                  reviewed = yield(candidates.to_set(&:first), candidates.min_by { |row| row[1] }[1])
+                  return traces if reviewed.empty?
+
+                  removed = Set.new
+                  candidates.each do |digest, at, id, cue|
+                    next unless reviewed.key?(digest) && reviewed.fetch(digest) >= at
+
+                    cue ? signals.delete(cue) : removed.add(id)
+                  end
+                  traces.reject { |trace| removed.include?(trace[:trace_id]) }
+                end
+
+                def archive_candidates(traces:, signals:, seen:, open_ids:, config:)
+                  cues = signals.to_h { |text, (_at, id)| [id, text] }
+                  traces.each_with_object([]) do |trace, rows|
+                    id = trace[:trace_id]
+                    cue = cues[id]
+                    text = excerpt(trace: trace, limit: config[:trace_bytes]) if eligible_trace?(trace: trace, open_ids: open_ids)
+                    next unless text || cue
+
+                    at = timestamp(trace: trace.slice(:created_at))
+                    if text
+                      digest = Digest::SHA256.hexdigest(normalize(text: text))
+                      rows << [digest, at, id, nil] unless seen.key?(digest)
+                    end
+                    next unless cue
+
+                    digest = Digest::SHA256.hexdigest(normalize(text: cue))
+                    rows << [digest, at, id, cue] unless seen.key?(digest)
+                  end
+                end
+
                 # Keep the newest copy of each reflection independently of the
                 # evidence window. Only complete text can prove an exact repeat,
                 # even when the prompt budget later omits it.
@@ -332,11 +373,15 @@ module Legion
                   maximum_overlap = 1.0 unless cues.empty?
                   at = now.to_f
                   traces.filter_map do |trace|
-                    next unless open_ids.include?(trace[:trace_id]) || (WORK_TYPES.include?(trace[:trace_type]) && LOCAL_ORIGINS.include?(trace[:origin]))
+                    next unless eligible_trace?(trace: trace, open_ids: open_ids)
 
                     bound = rank(trace: trace, age: at - timestamp(trace: trace), overlap: maximum_overlap, seen: 0.0, config: config)
                     [bound, trace]
                   end.sort_by!(&:first)
+                end
+
+                def eligible_trace?(trace:, open_ids:)
+                  open_ids.include?(trace[:trace_id]) || (WORK_TYPES.include?(trace[:trace_type]) && LOCAL_ORIGINS.include?(trace[:origin]))
                 end
 
                 def score_candidate(trace:, age:, cues:, seen:, config:, excerpts:)

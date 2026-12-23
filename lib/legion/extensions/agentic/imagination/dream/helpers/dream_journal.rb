@@ -2,6 +2,7 @@
 
 require 'fileutils'
 require 'tempfile'
+require 'time'
 require 'legion/json'
 require 'legion/json/helper'
 require 'legion/extensions/agentic/imagination/dream/helpers/evidence'
@@ -38,8 +39,7 @@ module Legion
                 return [] unless File.directory?(directory)
 
                 scopes = history_scopes(scope: scope, partition: partition)
-                pattern = /\Adream-\d{4}-\d\d-\d\d_\d{6}_\d{9}-#{Regexp.union(scopes)}\.md\z/
-                names = Dir.each_child(directory).lazy.grep(pattern).max([limits[:history_limit], limits[:selection_window]].max)
+                names = journal_files(directory: directory, scopes: scopes).max([limits[:history_limit], limits[:selection_window]].max)
                 entries = names.reverse.filter_map do |name|
                   read_entry(path: File.join(directory, name), narrative_bytes: limits[:history_bytes])
                 rescue IOError, SystemCallError => e
@@ -73,6 +73,50 @@ module Legion
                 alternate = mode == 'agent' ? "infra.#{suffix}" : "agent.#{suffix}"
                 [scope, Digest::SHA256.hexdigest(json_dump([alternate, partition]))]
               end
+
+              def journal_files(directory:, scopes:)
+                pattern = /\Adream-\d{4}-\d\d-\d\d_\d{6}_\d{9}-#{Regexp.union(scopes)}\.md\z/
+                Dir.each_child(directory).lazy.select { |name| name.valid_encoding? && pattern.match?(name) }
+              end
+              private_class_method :journal_files
+
+              # Read only the evidence header of earlier journals. Keep just
+              # the most recent matching time for each requested digest.
+              def reviewed(scopes:, signatures:, since:, **)
+                dream = Legion::Extensions::Agentic::Imagination.settings[:dream]
+                window = dream[:context][:selection_window]
+                return {} unless dream[:journal_enabled] && window.positive? && dream[:context][:history_limit].positive?
+                return {} if signatures.empty?
+
+                directory = File.expand_path(dream[:journal_directory])
+                return {} unless File.directory?(directory)
+
+                earliest = Time.at(since).utc.strftime('dream-%Y-%m-%d_%H%M%S_%9N')
+                files = journal_files(directory: directory, scopes: scopes).select { |name| name >= earliest }.to_a
+                return {} if files.size <= window
+
+                matches = {}
+                files.sort![0...-window].reverse_each do |name|
+                  break if matches.size == signatures.size || Legion::Settings[:client][:shutting_down]
+
+                  keys = matching_signatures(path: File.join(directory, name), signatures: signatures)
+                  next if keys.empty?
+
+                  stamp = name.rpartition('-').first.delete_prefix('dream-')
+                  at = Time.strptime("#{stamp} +0000", '%Y-%m-%d_%H%M%S_%N %z').to_f
+                  keys.each { |key| matches[key] ||= at }
+                end
+                log.debug { "action=reviewed_sources requested=#{signatures.size} known=#{matches.size} older_files=#{files.size - window}" }
+                matches
+              end
+
+              def matching_signatures(path:, signatures:)
+                return [] unless File.lstat(path).file?
+
+                keys = File.open(path, File::RDONLY | File::NOFOLLOW) { |file| read_signatures(file: file) }
+                Array(keys).select { |key| signatures.include?(key) }
+              end
+              private_class_method :matching_signatures
 
               def pending(scope:, cursor:, limit:, **)
                 dream = Legion::Extensions::Agentic::Imagination.settings[:dream]

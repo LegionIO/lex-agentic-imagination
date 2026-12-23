@@ -21,10 +21,11 @@ module Legion
             class Compaction
               include Legion::Logging::Helper
 
-              def initialize(scope:, **)
+              def initialize(scope:, partition: nil, **)
                 raise ArgumentError, 'invalid dream scope' unless scope.is_a?(String) && scope.match?(/\A[a-f0-9]{64}\z/)
 
                 @scope = scope
+                @scopes = Legion::Extensions::Agentic::Imagination::Dream::Helpers::DreamJournal.history_scopes(scope: scope, partition: partition)
                 @dream = Legion::Extensions::Agentic::Imagination.settings[:dream]
                 @limits = @dream[:compaction]
                 @directory = File.expand_path(@dream[:journal_directory])
@@ -58,7 +59,7 @@ module Legion
                 end
 
                 FileUtils.mkdir_p(@directory)
-                File.open(File.join(@directory, ".compact-#{@scope}.lock"), File::RDWR | File::CREAT | File::NOFOLLOW, 0o600) do |lock|
+                File.open(File.join(@directory, ".compact-#{@scopes.min}.lock"), File::RDWR | File::CREAT | File::NOFOLLOW, 0o600) do |lock|
                   unless lock.flock(File::LOCK_EX | File::LOCK_NB)
                     log.debug { 'action=compact_history status=busy' }
                     return progress.merge(status: :busy)
@@ -121,16 +122,21 @@ module Legion
                 raise ArgumentError, 'invalid dream.compaction.context_limit' unless maximum.is_a?(Integer) && maximum >= 0
               end
 
-              def files(count:)
+              def files(count:, scopes: @scopes)
                 return [] unless File.directory?(@directory)
 
-                pattern = /\Acompact-#{Regexp.escape(@scope)}-\d{8}_\d{6}_\d{6}-[a-f0-9]{64}\.md\z/
-                Dir.each_child(@directory).lazy.grep(pattern).select { |name| File.lstat(File.join(@directory, name)).file? }.max(count)
+                pattern = /\Acompact-#{Regexp.union(scopes)}-\d{8}_\d{6}_\d{6}-[a-f0-9]{64}\.md\z/
+                entries = Dir.each_child(@directory).lazy.grep(pattern).select { |name| File.lstat(File.join(@directory, name)).file? }
+                entries.max_by(count) { |name| name.split('-', 3).last }
+              end
+
+              def checkpoint(scopes:)
+                latest = files(count: 1, scopes: scopes).first
+                latest.split('-', 3).last.delete_suffix('.md') if latest
               end
 
               def sources(traces:, store:)
-                last = files(count: 1).first
-                cursor = last&.delete_prefix("compact-#{@scope}-")&.delete_suffix('.md')
+                cursor = checkpoint(scopes: [@scope])
                 capacity = @limits[:batch_size] * @limits[:max_batches_per_cycle]
                 pending = pending_agenda(traces: traces, store: store, cursor: cursor, capacity: capacity)
                 journals = Legion::Extensions::Agentic::Imagination::Dream::Helpers::DreamJournal.pending(
@@ -146,24 +152,35 @@ module Legion
               # compact from the saved cursor and include every tie at the
               # final microsecond before applying the digest tie-breaker.
               def pending_agenda(traces:, store:, cursor:, capacity:)
+                # Both verified modes see the same unscoped legacy notes. A
+                # cursor from the other mode cannot retire this mode's own work.
+                legacy = @scopes.one? ? cursor : checkpoint(scopes: @scopes)
                 if store.respond_to?(:dream_agenda_traces) # Memory 0.2.8 or later
-                  since = Time.strptime("#{cursor.partition('-').first} +0000", '%Y%m%d_%H%M%S_%N %z').utc if cursor
-                  ordered = store.dream_agenda_traces(since: since, scopes: [@scope, nil])
-                end
-                candidates = (ordered || traces).lazy.filter_map { |trace| source(trace: trace, cursor: cursor) }
-                if ordered
-                  total = 0
-                  boundary = nil
-                  candidates = candidates.take_while do |key, _|
-                    total += 1
-                    boundary = key.partition('-').first if total == capacity
-                    !boundary || key.start_with?(boundary)
+                  groups = cursor == legacy ? [[cursor, [@scope, nil]]] : [[cursor, [@scope]], [legacy, [nil]]]
+                  pages = groups.flat_map do |position, scopes|
+                    since = position && Time.strptime("#{position.partition('-').first} +0000", '%Y%m%d_%H%M%S_%N %z').utc
+                    rows = store.dream_agenda_traces(since: since, scopes: scopes)
+                    break unless rows
+
+                    ordered_agenda(rows: rows, cursor: position, capacity: capacity)
                   end
+                  return pages.min_by(capacity, &:first) if pages
                 end
-                candidates.min_by(capacity, &:first)
+                traces.lazy.filter_map { |trace| source(trace: trace, cursor: cursor, legacy: legacy) }.min_by(capacity, &:first)
               end
 
-              def source(trace:, cursor:)
+              def ordered_agenda(rows:, cursor:, capacity:)
+                total = 0
+                boundary = nil
+                candidates = rows.lazy.filter_map { |trace| source(trace: trace, cursor: cursor) }
+                candidates.take_while do |key, _|
+                  total += 1
+                  boundary = key.partition('-').first if total == capacity
+                  !boundary || key.start_with?(boundary)
+                end.min_by(capacity, &:first)
+              end
+
+              def source(trace:, cursor:, legacy: cursor)
                 payload = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.agenda_content(trace: trace, scope: @scope, legacy: true)
                 return unless payload && payload[:description].is_a?(String)
                 return unless trace[:created_at].is_a?(Time) || trace[:created_at].is_a?(DateTime)
@@ -171,7 +188,8 @@ module Legion
 
                 time = trace[:created_at].to_time.getutc.strftime('%Y%m%d_%H%M%S_%6N')
                 key = "#{time}-#{Digest::SHA256.hexdigest(trace[:trace_id].to_s)}"
-                return if cursor && key <= cursor
+                marker = payload.key?(:dream_scope) ? cursor : legacy
+                return if marker && key <= marker
 
                 text = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.historical_excerpt(
                   text: payload[:description], limit: @limits[:source_bytes]
