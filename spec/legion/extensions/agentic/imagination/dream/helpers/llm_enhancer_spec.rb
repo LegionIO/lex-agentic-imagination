@@ -251,6 +251,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnha
   end
 
   it 'propagates programming errors through the outer cycle and journal' do
+    client.dream_store.add_agenda_item(type: :curious, content: { question: 'Will the migration replay?' }, weight: 0.8)
     allow(llm).to receive(:chat).and_raise(ArgumentError, 'incorrect arguments')
     expect { client.execute_dream_cycle }.to raise_error(ArgumentError, 'incorrect arguments')
     expect do

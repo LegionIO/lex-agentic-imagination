@@ -62,6 +62,60 @@ module Legion
                   { kind: trace[:trace_type], evidence: text }
                 end
 
+                # A proposed check is never an observation, even when Memory
+                # returns it alongside fresh traces after restarting the client.
+                def prior_checks(traces:, scope:, **)
+                  dream = Legion::Extensions::Agentic::Imagination.settings[:dream]
+                  limits = dream[:context]
+                  limit = limits[:previous_checks_limit]
+                  return [] unless dream[:journal_enabled] && limit.positive? && limits[:history_limit].positive?
+
+                  proposals = traces.lazy.filter_map do |trace|
+                    next unless trace[:trace_type] == :semantic
+
+                    payload = agenda_content(trace: trace, scope: scope)
+                    next unless payload
+
+                    text = clip(text: payload[:question] || payload[:description], limit: limits[:history_bytes])
+                    [timestamp(trace: trace), text] unless text.empty?
+                  end
+                  proposals.max_by(limit, &:first).map(&:last).uniq.reverse
+                end
+
+                def agenda_content(trace:, scope:, legacy: false, **)
+                  payload = trace[:content_payload]
+                  return unless payload.is_a?(Hash) && payload[:dream_agenda]
+                  return unless payload.fetch(:dream_scope, legacy ? scope : nil) == scope
+                  return if trace[:storage_tier].to_s == 'erased' || private_fields?(payload: payload)
+
+                  tags = Array(trace[:domain_tags])
+                  return unless tags.include?("dream:#{payload[:dream_agenda]}")
+                  return if tags.any? { |tag| tag.to_s.match?(/\A(?:owner:|partner:|partner_interaction\z)/i) }
+
+                  payload
+                end
+
+                # Give Self and Language the selected observations and proposals
+                # in their native fields. No raw trace, subject ID or score is a fact.
+                def review(data:, **)
+                  gaps, suggestions = Array(data[:agenda_snapshot]).partition { |item| item[:type] == :architectural_gap }
+                  observations = Array(data[:evidence]).filter_map { |row| observation(trace: row)&.fetch(:evidence) }
+                  checks = suggestions.filter_map { |row| row.dig(:content, :description) }
+                  questions = gaps.filter_map { |row| row.dig(:content, :question) }
+                  outcomes = Array(data[:verified_outcomes]) + gaps.filter_map { |row| row.dig(:content, :description) if row.dig(:content, :evidence) }
+                  conflicts = Array(data[:contradictions]).filter_map do |row|
+                    row[:reasoning] if row[:resolution] == :unresolvable
+                  end
+                  { observations: observations, next_checks: checks, questions: questions, conflicts: conflicts, outcomes: outcomes,
+                    memories: Array(data[:partner_context]), hypotheses: Array(data[:previous_checks]) }
+                    .transform_values { |rows| rows.grep(String).reject(&:empty?).uniq }.reject { |_key, rows| rows.empty? }
+                end
+
+                def growth_signature(content:, **)
+                  measured = content.slice(:gap_name, :model, :coverage, :missing, :evidence)
+                  Digest::SHA256.hexdigest(json_dump({ architectural_gap: measured }))
+                end
+
                 # Selection shares space with recent history. Both requests keep
                 # those observations and cues ahead of any later phase outputs.
                 def pack(groups:, budget:, lock_evidence: true, **)
@@ -87,7 +141,7 @@ module Legion
                 end
 
                 def validate!(config:, **)
-                  %i[trace_limit recent_limit history_limit selection_window].each do |key|
+                  %i[trace_limit recent_limit history_limit selection_window previous_checks_limit].each do |key|
                     raise ArgumentError, "invalid dream context #{key}" unless config[key].is_a?(Integer) && config[key] >= 0
                   end
                   validate_sizes!(config: config)

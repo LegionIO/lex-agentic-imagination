@@ -13,6 +13,8 @@ module Legion
             dream:             {
               cycle_interval:                    300,
               agenda_max_items:                  5,
+              growth_reserve:                    1,
+              contradiction_pair_limit:          3,
               surfacing_weight:                  0.7,
               association_walk_hops:             12,
               association_novelty_threshold:     0.65,
@@ -30,6 +32,7 @@ module Legion
               contradiction_recency_weights:     { recency_weighted: 0.6, intensity_weighted: 0.3, balanced: 0.5 },
               partition_ttl:                     604_800,
               journal_enabled:                   true,
+              combine_agenda_and_journal:        true,
               journal_directory:                 'logs/dreams',
               compaction:                        {
                 enabled: true, batch_size: 8, min_batch_size: 2, max_batches_per_cycle: 2,
@@ -37,7 +40,7 @@ module Legion
                 summary_bytes: 4096, max_output_tokens: nil, context_limit: 3
               },
               context:                           {
-                trace_limit: 64, history_limit: 12, selection_window: 24, recent_limit: 16,
+                trace_limit: 64, history_limit: 12, selection_window: 24, recent_limit: 16, previous_checks_limit: 5,
                 trace_bytes: nil, history_bytes: nil, prompt_bytes: 860_000, max_output_tokens: 32_768,
                 half_life_seconds: 86_400, weights: { relevance: 0.45, recency: 0.25, novelty: 0.30 }
               }

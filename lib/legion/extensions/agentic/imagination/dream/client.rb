@@ -13,6 +13,7 @@ module Legion
             attr_reader :dream_store
 
             def initialize(memory: nil, identity: nil, emotion: nil, **)
+              @cycle_active = Concurrent::AtomicBoolean.new(false)
               @memory      = memory   || (if defined?(Legion::Extensions::Agentic::Memory::Trace::Client)
                                             Legion::Extensions::Agentic::Memory::Trace::Client.new
                                           end)

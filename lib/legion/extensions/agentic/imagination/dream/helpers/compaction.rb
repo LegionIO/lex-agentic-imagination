@@ -144,11 +144,8 @@ module Legion
               end
 
               def source(trace:, cursor:)
-                payload = trace[:content_payload]
-                return unless payload.is_a?(Hash) && payload[:dream_agenda] && payload[:description].is_a?(String)
-                return if Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.private_fields?(payload: payload)
-                return unless Array(trace[:domain_tags]).include?("dream:#{payload[:dream_agenda]}")
-                return if Array(trace[:domain_tags]).any? { |tag| tag.to_s.match?(/\A(?:owner|partner):/i) }
+                payload = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.agenda_content(trace: trace, scope: @scope, legacy: true)
+                return unless payload && payload[:description].is_a?(String)
                 return unless trace[:created_at].is_a?(Time) || trace[:created_at].is_a?(DateTime)
                 return if trace[:trace_id].to_s.empty?
 

@@ -59,12 +59,14 @@ module Legion
                 items
               end
 
-              def to_semantic_traces(agenda_items:, partition_id: nil, **)
+              def to_semantic_traces(agenda_items:, partition_id: nil, journal_scope: nil, **)
                 log.debug { "action=stage_semantic_traces items=#{agenda_items.size} categories=#{agenda_items.map { |row| row[:type] }.tally}" }
                 agenda_items.map do |item|
+                  payload = item[:content].merge(dream_agenda: item[:type])
+                  payload[:dream_scope] = journal_scope if journal_scope
                   Legion::Extensions::Agentic::Memory::Trace::Helpers::Trace.new_trace(
                     type:                :semantic,
-                    content_payload:     { dream_agenda: item[:type], **item[:content] },
+                    content_payload:     payload,
                     partition_id:        partition_id,
                     emotional_intensity: item[:weight],
                     domain_tags:         ["dream:#{item[:type]}"],

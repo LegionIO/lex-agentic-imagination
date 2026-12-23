@@ -187,6 +187,7 @@ module Legion
                 section_agenda(lines, results, phase_data)
                 section_consolidation(lines, results)
                 section_knowledge_promotion(lines, results)
+                section_review(lines, results)
                 section_summary(lines, results, phase_data)
                 lines.join("\n")
               end
@@ -197,12 +198,13 @@ module Legion
 
                   Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnhancer.narrate_journal(results: results, phase_data: phase_data)
                 end
-                return unless narrative
+                repeated = phase_data.dig(:prepared_narration, :reason) == :repeated_dream
+                return unless narrative || repeated
 
                 # Only a Reflection section is eligible for future prompts and
                 # compaction. A repeat still commits this cycle's evidence.
-                repeated = phase_data[:narration_signatures]&.include?(Digest::SHA256.hexdigest(narrative))
-                log.debug { "action=journal_narration status=#{repeated ? :duplicate : :included} bytes=#{narrative.bytesize}" }
+                repeated ||= phase_data[:narration_signatures]&.include?(Digest::SHA256.hexdigest(narrative))
+                log.debug { "action=journal_narration status=#{repeated ? :duplicate : :included} bytes=#{narrative.to_s.bytesize}" }
                 lines << (repeated ? '## Journal note' : '## Reflection')
                 lines << ''
                 lines << (repeated ? 'The model repeated a recent reflection.' : narrative)
@@ -221,6 +223,12 @@ module Legion
                 lines << "- Consolidation candidates: #{audit[:consolidation_candidates]}"
                 lines << "- Unresolved traces found: #{audit[:unresolved_count]}"
                 lines << ''
+
+                if phase_data[:verified_outcomes]&.any?
+                  lines << '### Verified technical outcomes' << ''
+                  phase_data[:verified_outcomes].each { |outcome| lines << "- #{outcome}" }
+                  lines << ''
+                end
 
                 unresolved = Array(phase_data[:evidence])
                 return unless unresolved.any?
@@ -327,6 +335,25 @@ module Legion
                 lines << ''
               end
 
+              def section_review(lines, results)
+                if (reflection = results[:dream_reflection])
+                  lines << '## Phase 8: Dream Reflection' << ''
+                  lines << (reflection[:reflection] || "Skipped: #{reflection[:reason] || :no_dream_content}")
+                  lines << ''
+                end
+                return unless (narration = results[:dream_narration])
+
+                lines << '## Phase 9: Dream Narration' << ''
+                if narration[:success]
+                  lines << "- Source: #{narration[:source]}"
+                  fields = narration.dig(:sections, :dream)
+                  lines << "- Reviewed: #{fields.join(', ')}" if fields&.any?
+                else
+                  lines << "- #{narration[:status]}: #{narration[:reason]}"
+                end
+                lines << ''
+              end
+
               def section_summary(lines, results, phase_data)
                 audit = results[:memory_audit] || {}
                 contra = results[:contradiction_resolution] || {}
@@ -385,7 +412,7 @@ module Legion
               private_class_method :section_narrative, :section_memory_audit, :section_association_walk,
                                    :section_contradiction_resolution, :section_identity_entropy,
                                    :section_agenda, :section_consolidation, :section_knowledge_promotion,
-                                   :section_summary, :format_resolutions, :extract_payload,
+                                   :section_summary, :section_review, :format_resolutions, :extract_payload,
                                    :summarize_content
             end
           end

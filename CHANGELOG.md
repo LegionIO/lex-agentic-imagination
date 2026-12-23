@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+## [0.1.20] - 2026-12-23
+
+### Fixed
+- Give Self and Language the current observations, outcomes and proposed checks. Save the reflection and narration phases in the dream journal. Reject unusable prepared prose before committing evidence or Memory changes.
+- Keep earlier proposals separate from fresh evidence across restarts. Only scoped proposal text can guide a later agenda. A repeated narration contributes a notice and advances the current evidence without recycling the repeated text.
+- Limit each cycle to distinct public contradiction pairs. Stop after the configured count and recheck the shutdown state before applying a model verdict.
+- Use independent atomic admission for the scheduled runner and each standalone client. A second invocation can defer immediately while the first is waiting for inference.
+
+### Changed
+- Request a combined agenda and reflection by default. A completed agenda without a reflection still uses the separate journal request. The normal Legion LLM helper continues to select the route.
+- Reserve space for new measured Mind Growth findings and review changed technical evidence before compacting old work. A proposal cannot count as a successful check.
+- Review the first verified recovery of a failed operation once, without creating another task. An empty store with no technical findings produces no model calls or journal file.
+
 ## [0.1.19] - 2026-12-22
 
 ### Fixed

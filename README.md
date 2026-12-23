@@ -5,7 +5,7 @@ Domain consolidation gem for imagination, creativity, and offline simulation. Bu
 ## Overview
 
 **Gem**: `lex-agentic-imagination`
-**Version**: 0.1.19
+**Version**: 0.1.20
 **Namespace**: `Legion::Extensions::Agentic::Imagination`
 
 Imagination disables remote invocation and MCP tool discovery at the extension
@@ -66,10 +66,13 @@ task generation enabled and relationship checks disabled. The job engine
 emits `task.failed` for failures. It records `task.exception` for a raised
 exception when Data is connected and the function is registered.
 
-All four dream operations use `Legion::LLM::Helper#llm_chat` and request
-plain text with tools and debate disabled. Routing and provider errors
-propagate to the caller. The cycle requests journal narration before writing
-agenda traces. It accepts
+All dream operations use `Legion::LLM::Helper#llm_chat` and request
+plain text with tools and debate disabled. Executive owns tool-assisted work
+for approved goals. A public dream cannot dispatch a tool or act for a person.
+Routing and provider errors propagate to the caller. When the model returns
+both agenda lines and a reflection, one inference supplies both phases.
+A completed agenda without a reflection falls back to a separate journal
+request. Both paths prepare the journal before writing agenda traces. The cycle accepts
 assistant text only when the response has no tool calls and its stop reason
 is `end_turn` or `stop_sequence`. A partial or empty agenda or journal reply
 defers the cycle without marking evidence as reviewed. An incomplete
@@ -80,11 +83,24 @@ take priority over compaction on retry.
 When the service is offline or a completed reply has no usable suggestions,
 the cycle derives items from memory and phase results.
 
-The dream's own items take priority in the agenda. If Mind Growth is
-loaded, its highest-weight `architectural_gap` findings fill the remaining slots.
-Consolidation preserves their category, model and coverage as semantic traces.
-Self, Language and Apollo provide optional identity, reflection, narration and
-knowledge promotion. The background cycle skips missing or personal Memory stores.
+Pending items retain their place. If Mind Growth is loaded, a measured
+`architectural_gap` can reserve a slot alongside fresh work. Other findings
+fill spare slots by weight. A new failure receipt can prompt a technical
+review before compaction, even without a new conversation. Repeating the same
+measurement within the selection window does not create another finding.
+Consolidation preserves category, model, coverage and the source measurement.
+Only observed outcomes can confirm a recovery.
+After a tracked success ends a failure streak, the next dream can cite that
+outcome and the earlier question. Later successes for the same recovery do
+not create another agenda item or repeat the review. Empty cycles run their
+local checks without asking a model to infer work or writing blank journals.
+
+Self can nominate an existing question or check from the selected observations.
+Language 0.1.18 and later can screen the current prepared reflection without
+another inference. Rejected prose remains outside the journal and leaves the
+observations eligible for retry. The journal records both final phases. Apollo
+provides optional knowledge promotion. The background cycle skips missing or
+personal Memory stores.
 
 ### Run one cycle
 
@@ -148,6 +164,8 @@ to both the scheduled runner and standalone clients.
 |---|---|---|
 | `cycle_interval` | `300` | Time between scheduled dreams. |
 | `agenda_max_items` | `5` | Maximum retained items. Zero skips agenda generation. |
+| `growth_reserve` | `1` | Slots reserved for new measured findings. At least one open slot remains available for fresh work. Zero leaves only spare slots for growth. |
+| `contradiction_pair_limit` | `3` | Maximum distinct public pairs compared per cycle. Zero disables comparison. A pair shared by several topics is checked once. |
 | `surfacing_weight` | `0.7` | Agenda weight for an unresolved contradiction. |
 | `association_walk_hops` | `12` | Maximum walk depth. Zero skips traversal. |
 | `association_novelty_threshold` | `0.65` | Minimum score for a new association. |
@@ -164,6 +182,7 @@ to both the scheduled runner and standalone clients.
 | `contradiction_resolution_margin` | `0.1` | Scores within this margin remain unresolved. |
 | `partition_ttl` | `604800` | Lifetime in seconds for temporary dream records. |
 | `journal_enabled` | `true` | Set to `false` to skip journal narration and disk writes. |
+| `combine_agenda_and_journal` | `true` | Request one response with agenda lines followed by a reflection. Set to `false` to request the two separately. |
 | `journal_directory` | `logs/dreams` | Relative paths resolve against the working directory at write time. |
 
 The audit uses `extensions.agentic.memory.trace.starting_strengths.episodic`
@@ -178,6 +197,17 @@ context. Eligible direct observations and imprints supply
 work cues such as objectives, constraints and outcomes. The model receives the
 same sample in agenda formation and narration. The narration also receives this
 cycle's proposed checks. An agenda item never clears an unresolved source.
+
+Earlier proposed checks are read from semantic agenda traces carrying the
+same journal scope. They appear under `previous_checks`, separate from new
+observations. A new outcome can challenge an earlier proposal after restart.
+Unscoped legacy notes remain eligible for compaction only. Set
+`context.previous_checks_limit` to zero to omit these reminders or
+`context.history_limit` to zero to omit both checks and narration history.
+
+For example, a failed second startup can suggest repeating an upgrade on
+an empty database. On a later cycle, a successful second startup is the
+observation. The proposed test remains a question about how it succeeded.
 
 Within the recent journal window, the actor keeps the latest occurrence of
 each distinct reflection and presents them in chronological order. It
@@ -276,6 +306,7 @@ takes effect at actor startup.
   "context": {
     "trace_limit": 64,
     "history_limit": 12,
+    "previous_checks_limit": 5,
     "selection_window": 24,
     "recent_limit": 16,
     "trace_bytes": null,
