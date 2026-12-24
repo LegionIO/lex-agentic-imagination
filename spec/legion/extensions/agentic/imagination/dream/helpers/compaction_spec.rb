@@ -397,6 +397,23 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Compact
     expect(llm).to have_received(:chat).once
   end
 
+  it 'rejects an answer when screening withdraws just the question from an unchanged record' do
+    screening = stub_const('Legion::Extensions::Agentic::Defense::EpistemicVigilance', Module.new)
+    rows = notes(count: 4)
+    rows.first[:content_payload][:question] = 'Is this still eligible?'
+    visible = true
+    allow(screening).to receive(:eligible_result?) { |text:, **| visible || !text.include?('still eligible') }
+    allow(llm).to receive(:chat) do |message:, **|
+      inputs << Legion::JSON.load(message.lines.last)
+      visible = false
+      dream_response(content: reply)
+    end
+    expect(run_cycle(rows: rows)).to include(status: :waiting, reason: :stale_source, inputs: 0)
+    expect(described_class.new(scope: scope).recent).to be_empty
+    expect(run_cycle(rows: rows)).to include(status: :compacted, inputs: 4)
+    expect(inputs.map(&:first)).to eq(["Is this still eligible?\nnote 0", 'note 0'])
+  end
+
   %i[revised withdrawn].each do |change|
     it "keeps a mixed batch pending if its journal is #{change} during inference" do
       journal = Legion::Extensions::Agentic::Imagination::Dream::Helpers::DreamJournal

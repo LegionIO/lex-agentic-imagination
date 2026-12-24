@@ -304,7 +304,8 @@ module Legion
                 # Match the evidence itself. Ordinary reinforcement and
                 # decay do not change what the model was asked to review.
                 fields = trace.slice(:trace_type, :origin, :domain_tags, :content_payload)
-                reference = [trace[:trace_id], Digest::SHA256.hexdigest(json_dump(fields))]
+                # The same record can lose a screened field during the call.
+                reference = [trace[:trace_id], Digest::SHA256.hexdigest(json_dump(fields)), Digest::SHA256.hexdigest(note.last)]
                 [key, note.first, digest, reference, note.last]
               end
 
