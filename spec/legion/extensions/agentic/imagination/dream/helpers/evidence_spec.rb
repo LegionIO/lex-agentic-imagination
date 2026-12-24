@@ -51,6 +51,15 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidenc
     end
   end
 
+  it 'passes unverified issue reports as hypotheses and leaves observed findings in outcomes' do
+    report = { type: :architectural_gap, content: { model: :repository_change, description: 'The issue reports a blank export.',
+                                                 evidence: { kind: 'open_issue', verified: false } } }
+    result = { type: :architectural_gap, content: { model: :repository_change, description: 'The export test failed.',
+                                                 evidence: { kind: 'failed_checks', verified: true } } }
+    view = described_class.review(data: { agenda_snapshot: [report, result], previous_checks: ['Inspect the sample.'] })
+    expect(view).to include(outcomes: ['The export test failed.'], hypotheses: ['Inspect the sample.', 'The issue reports a blank export.'])
+  end
+
   it 'honors the custom size of every evidence row with compact and indented JSON' do
     groups = { evidence: %w[expensive allowed], partner_context: ['A cue'] }
     [false, true].each do |indented|

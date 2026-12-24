@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.1.31] - 2026-12-24
+
+### Fixed
+- Keep workflow predictions, measured results, forecast accuracy and later completions distinct in public dreams. Record unknowns explicitly and use the model to choose a future check from the available evidence.
+- Preserve pending checks across rejected replies, restarts and prompt limits. Admit a newly verified result for an earlier recovery once. Treat unverified issue reports as hypotheses.
+
 ## [0.1.30] - 2026-12-24
 
 ### Fixed

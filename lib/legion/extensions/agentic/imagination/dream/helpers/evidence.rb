@@ -106,12 +106,14 @@ module Legion
                   observations = Array(data[:evidence]).filter_map { |row| observation(trace: row)&.fetch(:evidence) }
                   checks = suggestions.filter_map { |row| row.dig(:content, :description) }
                   questions = gaps.filter_map { |row| row.dig(:content, :question) }
-                  outcomes = Array(data[:verified_outcomes]) + gaps.filter_map { |row| row.dig(:content, :description) if row.dig(:content, :evidence) }
+                  reports, measured = technical_notes(gaps: gaps)
+                  outcomes = Array(data[:verified_outcomes]) + measured
+                  hypotheses = Array(data[:previous_checks]) + reports + Array(data[:forecast_hypotheses])
                   conflicts = Array(data[:contradictions]).filter_map do |row|
                     row[:reasoning] if row[:resolution] == :unresolvable
                   end
                   { observations: observations, next_checks: checks, questions: questions, conflicts: conflicts, outcomes: outcomes,
-                    memories: Array(data[:partner_context]), hypotheses: Array(data[:previous_checks]) }
+                    memories: Array(data[:partner_context]), hypotheses: hypotheses }
                     .transform_values { |rows| rows.grep(String).reject(&:empty?).uniq }.reject { |_key, rows| rows.empty? }
                 end
 
@@ -120,12 +122,34 @@ module Legion
                   Digest::SHA256.hexdigest(json_dump({ architectural_gap: measured }))
                 end
 
+                # A recovery and the independent result used to grade a
+                # forecast can become available on different ticks. Preserve
+                # the recovery checkpoint when the stronger evidence arrives.
+                def recovery_receipts(row:, recording:, **)
+                  receipt = row.fetch(:recovery_id)
+                  return [receipt] unless row[:challenge_id] && row[:challenge_outcome] && row[:predicted_outcome] && row[:observed_outcome]
+
+                  pair = row.slice(:recovery_id, :predicted_outcome, :observed_outcome, :challenge_outcome)
+                  grade = Digest::SHA256.hexdigest(json_dump({ delivery_forecast: pair }))
+                  recording ? [receipt, grade] : [grade]
+                end
+
                 # A comparison covers its underlying history. Only a plain
                 # history consults that marker. A new comparison still needs
                 # its own review, even when the question stays the same.
                 def growth_receipts(content:, recording:, **)
                   receipts = [growth_signature(content: content)]
                   history = content[:evidence]
+                  if recording && content[:model] == :workflow_execution && history.is_a?(Hash) && history[:challenge_id]
+                    # Re-reading fewer fields of the same challenge is not
+                    # another delivery. Preserve the full receipt so that new
+                    # evidence and corrections still get an independent review.
+                    comparison = history.except(:observed_outcome)
+                    variants = [comparison, comparison.except(:predicted_outcome), comparison.except(:challenge_outcome),
+                                comparison.except(:predicted_outcome, :challenge_outcome)]
+                    variants.uniq.each { |row| receipts << growth_signature(content: content.merge(evidence: row)) }
+                    return receipts.uniq
+                  end
                   return receipts unless content[:model] == :repository_history && history.is_a?(Hash)
 
                   comparison = history[:comparison]
@@ -231,6 +255,14 @@ module Legion
 
                 private
 
+                def technical_notes(gaps:)
+                  findings = gaps.filter_map { |row| row[:content] if row.dig(:content, :evidence) }
+                  reports, measured = findings.partition do |row|
+                    row[:model] == :repository_change && row.dig(:evidence, :verified) != true
+                  end
+                  [reports, measured].map { |rows| rows.filter_map { |item| item[:description] } }
+                end
+
                 def recent_signatures(window:)
                   seen = {}
                   window.each_with_index do |entry, index|
@@ -334,7 +366,7 @@ module Legion
                 def packing_order(groups:, lock_evidence:)
                   return [groups] unless lock_evidence
 
-                  [groups.slice(:evidence, :partner_context), groups.except(:evidence, :partner_context)]
+                  [groups.slice(:evidence, :partner_context, :workflow_reviews), groups.except(:evidence, :partner_context, :workflow_reviews)]
                 end
 
                 def each_candidate(groups:)

@@ -10,6 +10,7 @@ require 'legion/extensions/agentic/imagination/dream/helpers/evidence'
 require 'legion/extensions/agentic/imagination/dream/helpers/dream_journal'
 require 'legion/extensions/agentic/imagination/dream/helpers/dream_store'
 require 'legion/extensions/agentic/imagination/dream/helpers/llm_enhancer'
+require 'legion/extensions/agentic/imagination/dream/helpers/workflow_forecast'
 
 module Legion
   module Extensions
@@ -462,6 +463,9 @@ module Legion
                 context = { tick_results: data.slice(:dream_reflection), cognitive_state: { source: :dream, evidence: evidence },
                             prior_narrations: Array(data[:previous_narrations]) }
                 entry = client.narrate(**context, prepared_narrative: narrative)
+                # A technical comparison cannot fall back to an unrestricted
+                # rewrite of the measurements when screening declines it.
+                return entry if data[:workflow_reviews]
                 return entry unless entry[:status] == :deferred && entry[:reason] == :unusable_narration
                 return entry unless Legion::Extensions::Agentic::Imagination.settings[:dream][:recover_rejected_reply] == true
                 return entry unless Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnhancer.available?
@@ -557,7 +561,7 @@ module Legion
 
                   narrative = Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnhancer.narrate_journal(results: results, phase_data: preview)
                 end
-                return { status: :deferred, reason: :empty_journal } unless narrative
+                return { status: :deferred, reason: data[:workflow_reviews] ? :invalid_forecast_choice : :empty_journal } unless narrative
 
                 # Screen before committing. A repeated entry advances evidence
                 # without retaining duplicate text. Any other rejection can retry.
@@ -700,7 +704,7 @@ module Legion
 
                 capacity = Legion::Extensions::Agentic::Imagination.settings[:dream][:agenda_max_items]
                 data.merge!(evidence: [], partner_context: [], unresolved_traces: [], signatures: [], source_ids: [])
-                items = review_growth!(limit: capacity, data: data)
+                items = review_growth!(limit: capacity, data: data, technical: true)
                 data[:growth_items] = items.select { |item| item.dig(:content, :evidence) }
                 if data[:growth_items].empty? && Array(data[:verified_outcomes]).empty?
                   return :compact if data[:compact] && !data[:identity_observations]
@@ -742,30 +746,50 @@ module Legion
                 [Legion::Extensions::Agentic::Imagination::Dream::Helpers::Agenda.build_from_phases(**inputs), false]
               end
 
-              def review_growth!(limit:, data:, **)
+              def review_growth!(limit:, data:, technical: false, **)
                 return [] unless limit.positive? && defined?(Legion::Extensions::MindGrowth::Runners::DreamIdeation)
 
                 result = Legion::Extensions::MindGrowth::Runners::DreamIdeation.dream_agenda_items
-                return [] unless result[:success]
-
-                reviewed = reviewed_growth(result: result, data: data)
-                # A successful tracked invocation can settle a prior technical
-                # check. Its receipt is context, never a new agenda item.
-                recoveries = result.fetch(:recoveries, []).reject { |row| reviewed.include?(row.fetch(:recovery_id)) }.first(limit)
-                if recoveries.any?
-                  data[:verified_outcomes] = recoveries.map { |row| row.fetch(:description) }
-                  data[:signatures]&.concat(recoveries.map { |row| row.fetch(:recovery_id) })
-                end
-                items = result.fetch(:items).reject do |item|
-                  receipts = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.growth_receipts(content: item.fetch(:content), recording: false)
-                  receipts.any? { |key| reviewed.include?(key) }
-                end
-                items.max_by(limit) { |item| [item.dig(:content, :evidence) ? 1 : 0, item.fetch(:weight)] }
               rescue ArgumentError, NameError, TypeError, KeyError, FrozenError, IOError, SystemCallError => e
                 raise e
               rescue StandardError => e
                 handle_exception(e, level: :warn, operation: :dream_agenda_items)
                 []
+              else
+                # A failure reading the optional extension may leave other
+                # work available. Selection and inference failures must reach
+                # the runner so the review remains pending.
+                return [] unless result[:success]
+
+                reviewed = reviewed_growth(result: result, data: data)
+                recoveries = result.fetch(:recoveries, []).reject do |row|
+                  keys = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.recovery_receipts(row: row, recording: false)
+                  keys.any? { |key| reviewed.include?(key) }
+                end
+                items = result.fetch(:items).reject do |item|
+                  receipts = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.growth_receipts(content: item.fetch(:content), recording: false)
+                  receipts.any? { |key| reviewed.include?(key) }
+                end
+                items, recoveries = Legion::Extensions::Agentic::Imagination::Dream::Helpers::WorkflowForecast.select(
+                  items: items, recoveries: recoveries, data: data, limit: limit, technical: technical
+                ) do
+                  Legion::Extensions::Agentic::Imagination.settings[:dream][:journal_enabled] &&
+                    Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnhancer.available?
+                end
+                record_recoveries!(data: data, recoveries: recoveries.first(limit))
+                items.max_by(limit) { |item| [item.dig(:content, :evidence) ? 1 : 0, item.fetch(:weight)] }
+              end
+
+              # A successful tracked invocation can settle a prior technical
+              # check. Its receipt is context, never a new agenda item.
+              def record_recoveries!(data:, recoveries:, **)
+                return if recoveries.empty?
+
+                data[:verified_outcomes] = recoveries.map { |row| row.fetch(:description) }
+                recoveries.each do |row|
+                  keys = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.recovery_receipts(row: row, recording: true)
+                  data[:signatures]&.concat(keys)
+                end
               end
 
               # A tracked failure or recovery has an immutable receipt. Its
@@ -774,7 +798,9 @@ module Legion
                 reviewed = data[:reviewed_signatures] || Set.new
                 return reviewed unless data[:history_scopes]
 
-                receipts = result.fetch(:recoveries, []).to_set { |row| row.fetch(:recovery_id) }
+                receipts = result.fetch(:recoveries, []).flat_map do |row|
+                  Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.recovery_receipts(row: row, recording: false)
+                end.to_set
                 result.fetch(:items).each do |item|
                   next unless item.dig(:content, :evidence)
 

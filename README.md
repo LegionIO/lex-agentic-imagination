@@ -5,7 +5,7 @@ Domain consolidation gem for imagination, creativity, and offline simulation. Bu
 ## Overview
 
 **Gem**: `lex-agentic-imagination`
-**Version**: 0.1.30
+**Version**: 0.1.31
 **Namespace**: `Legion::Extensions::Agentic::Imagination`
 
 Imagination disables remote invocation and MCP tool discovery at the extension
@@ -82,8 +82,9 @@ dimensions with values from 0 through 1 contribute. The caller retains
 ownership of the baseline. Neither the prompt nor the journal includes the
 supplied measurement fields.
 
-All dream operations use `Legion::LLM::Helper#llm_chat` and request
-plain text with tools and debate disabled. Executive owns tool-assisted work
+Dream operations use `Legion::LLM::Helper#llm_chat` with tools and debate
+disabled. Workflow forecasts use a structured check selection. Other
+operations request plain text. Executive owns tool-assisted work
 for approved goals. A public dream cannot dispatch a tool or act for a person.
 Routing and provider errors propagate to the caller. When the model returns
 both agenda lines and a reflection, one inference supplies both phases.
@@ -114,6 +115,30 @@ earn a review. An earlier generic question leaves the first comparison
 eligible. This applies to new checkpoints. Older journal entries stay
 unchanged. A passing check alone cannot establish a runtime repair.
 
+### Reviewing a workflow forecast
+
+When Mind Growth provides a linked Synapse challenge, the next technical
+review separates its prediction, the result used to grade it, the grade,
+and any later completion. A prediction of failure can be correct even if a
+subsequent delivery succeeds. Missing fields stay unknown. A difference
+between forecast and observation leaves the cause open.
+
+Fresh observations and queued agenda items take priority. The technical
+review keeps whole receipts within `context.prompt_bytes` and
+`agenda_max_items`. It asks the standard router for structured output.
+The model chooses a distinguishing check using the current measurements
+and earlier questions. The journal takes the measurements directly from
+the receipts. A selected check for an open delivery is also saved in its
+agenda trace. A recovery adds context without creating a new task.
+
+An invalid selection or a rejected review leaves the evidence pending.
+The next eligible cycle can retry it. A grade that gains an independently
+observed result can update an earlier recovery once. The public review
+does not change personal memory, make a new tool call or schedule a retry
+of the operation it describes.
+
+### Journal and recovery
+
 The journal's agenda section puts the proposed question before its description
 and other details. An oversized question stays intact in Memory, with a
 notice in the journal.
@@ -124,8 +149,8 @@ not create another agenda item or repeat the review. Empty cycles run their
 local checks without asking a model to infer work or writing blank journals.
 
 Self can nominate an existing question or check from the selected observations.
-Language versions 0.1.18 and later screen the prepared reflection. If Language rejects a
-completed reflection, it can generate one replacement from its own screened
+Language versions 0.1.18 and later screen the prepared reflection. If Language rejects an
+ordinary free-text reflection, it can generate one replacement from its own screened
 observations, proposals and prior narrations. The replacement uses Language's
 narrator settings. The agenda stays local to that attempt until the
 reflection passes. Rejected prose stays out of the new request and journal.
