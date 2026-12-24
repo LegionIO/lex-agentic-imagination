@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [0.1.28] - 2026-12-24
+
+### Fixed
+- Keep an accepted repository comparison from triggering a second, generic question when a supporting source loses eligibility. Preserve the first comparison after a generic review, new comparison evidence and genuine changes to the original history.
+
 ## [0.1.27] - 2026-12-24
 
 ### Fixed

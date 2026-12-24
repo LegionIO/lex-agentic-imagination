@@ -5,7 +5,7 @@ Domain consolidation gem for imagination, creativity, and offline simulation. Bu
 ## Overview
 
 **Gem**: `lex-agentic-imagination`
-**Version**: 0.1.27
+**Version**: 0.1.28
 **Namespace**: `Legion::Extensions::Agentic::Imagination`
 
 Imagination disables remote invocation and MCP tool discovery at the extension
@@ -105,6 +105,15 @@ fill spare slots by weight. A new failure receipt can prompt a technical
 review before compaction, even without a new conversation. Repeating the same
 measurement within the selection window does not create another finding.
 Consolidation preserves category, model, coverage and the source measurement.
+
+When a repository review compares two changes, its checkpoint records the
+exact comparison and marks the underlying check history as covered. Losing
+permission to use the comparison source cannot create a new question from
+that same history. A different comparison or a changed history can still
+earn a review. An earlier generic question leaves the first comparison
+eligible. This applies to new checkpoints. Older journal entries stay
+unchanged. A passing check alone cannot establish a runtime repair.
+
 The journal's agenda section puts the proposed question before its description
 and other details. An oversized question stays intact in Memory, with a
 notice in the journal.

@@ -120,6 +120,25 @@ module Legion
                   Digest::SHA256.hexdigest(json_dump({ architectural_gap: measured }))
                 end
 
+                # A comparison covers its underlying history. Only a plain
+                # history consults that marker. A new comparison still needs
+                # its own review, even when the question stays the same.
+                def growth_receipts(content:, recording:, **)
+                  receipts = [growth_signature(content: content)]
+                  history = content[:evidence]
+                  return receipts unless content[:model] == :repository_history && history.is_a?(Hash)
+
+                  comparison = history[:comparison]
+                  if recording
+                    return receipts unless comparison.is_a?(Hash) && !comparison[:evidence_id].to_s.empty?
+                  elsif comparison
+                    return receipts
+                  end
+
+                  subject = comparison ? growth_signature(content: content.merge(evidence: history.except(:comparison))) : receipts.first
+                  receipts << Digest::SHA256.hexdigest(json_dump({ compared_history: subject }))
+                end
+
                 # Selection shares space with recent history. Both requests keep
                 # those observations and cues ahead of any later phase outputs.
                 def pack(groups:, budget:, lock_evidence: true, **)

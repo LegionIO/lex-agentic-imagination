@@ -316,8 +316,9 @@ module Legion
                 items = items.first(slots)
                 gaps = gaps.first(remaining - items.size)
                 gaps.each do |item|
-                  signature = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.growth_signature(content: item.fetch(:content))
-                  data[:signatures] << signature if data[:signatures]
+                  data[:signatures]&.concat(
+                    Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.growth_receipts(content: item.fetch(:content), recording: true)
+                  )
                 end
                 (items + gaps).each do |item|
                   dreams.add_agenda_item(type: item[:type], content: item[:content], weight: item[:weight])
@@ -750,13 +751,14 @@ module Legion
                 reviewed = reviewed_growth(result: result, data: data)
                 # A successful tracked invocation can settle a prior technical
                 # check. Its receipt is context, never a new agenda item.
-                recoveries = result.fetch(:recoveries, []).reject { |row| reviewed&.include?(row.fetch(:recovery_id)) }.first(limit)
+                recoveries = result.fetch(:recoveries, []).reject { |row| reviewed.include?(row.fetch(:recovery_id)) }.first(limit)
                 if recoveries.any?
                   data[:verified_outcomes] = recoveries.map { |row| row.fetch(:description) }
                   data[:signatures]&.concat(recoveries.map { |row| row.fetch(:recovery_id) })
                 end
                 items = result.fetch(:items).reject do |item|
-                  reviewed&.include?(Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.growth_signature(content: item.fetch(:content)))
+                  receipts = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.growth_receipts(content: item.fetch(:content), recording: false)
+                  receipts.any? { |key| reviewed.include?(key) }
                 end
                 items.max_by(limit) { |item| [item.dig(:content, :evidence) ? 1 : 0, item.fetch(:weight)] }
               rescue ArgumentError, NameError, TypeError, KeyError, FrozenError, IOError, SystemCallError => e
@@ -769,14 +771,15 @@ module Legion
               # A tracked failure or recovery has an immutable receipt. Its
               # disappearance from the prompt does not create a new result.
               def reviewed_growth(result:, data:, **)
-                reviewed = data[:reviewed_signatures]
-                return reviewed unless reviewed && data[:history_scopes]
+                reviewed = data[:reviewed_signatures] || Set.new
+                return reviewed unless data[:history_scopes]
 
                 receipts = result.fetch(:recoveries, []).to_set { |row| row.fetch(:recovery_id) }
                 result.fetch(:items).each do |item|
                   next unless item.dig(:content, :evidence)
 
-                  receipts << Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.growth_signature(content: item.fetch(:content))
+                  keys = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.growth_receipts(content: item.fetch(:content), recording: false)
+                  receipts.merge(keys) unless keys.any? { |key| reviewed.include?(key) }
                 end
                 unseen = receipts - reviewed
                 return reviewed if unseen.empty?

@@ -444,6 +444,80 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Client, :isolate
                                                     journal_narrative: 'Reviewed a different operation.' })
     end
 
+    context 'when a repository comparison loses its supporting source' do
+      let(:history) do
+        { model: :repository_history, gap_name: 'Example/project#31', question: 'Which check failed?',
+          description: 'The same check failed repeatedly and later passed.',
+          evidence: { repository: 'Example/project', number: 31, evidence_id: 'head-31', head_sha: 'initial',
+                      episodes: [{ check_name: 'style', failures: 3 }], examined: 4 } }
+      end
+      let(:compared) do
+        comparison = { evidence_id: 'comparison-22', number: 22, failures: 4 }
+        history.merge(question: 'Did the check policy change?', evidence: history[:evidence].merge(comparison: comparison))
+      end
+
+      around do |example|
+        policy = { context: { selection_window: 1 }, compaction: { enabled: false } }
+        Legion::Settings.with_overlay(extensions: { agentic: { imagination: { dream: policy } } }) { example.run }
+      end
+
+      def review(content:)
+        finding[:content] = content
+        client.execute_dream_cycle
+      end
+
+      it 'does not invent a new question on withdrawal or restoration, even outside the recent window' do
+        reply('Check the policy first.', 'Compare the other change under identical conditions.')
+        expect(review(content: compared).dig(:phases, :consolidation_commit, :traces_written)).to eq(1)
+        journal = Legion::Extensions::Agentic::Imagination::Dream::Helpers::DreamJournal
+        evidence = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence
+        entry = journal.recent(scope: journal.scope(partition: store.partition_id)).last
+        expect(entry[:signatures]).to include(evidence.growth_signature(content: compared))
+        expect(entry[:signatures]).not_to include(evidence.growth_signature(content: history))
+        expect(review(content: history)[:status]).to eq(:disabled)
+        unrelated_review
+        expect(review(content: history)[:status]).to eq(:disabled)
+        expect(review(content: compared)[:status]).to eq(:disabled)
+
+        updated = compared.merge(evidence: compared[:evidence].merge(comparison: { evidence_id: 'comparison-23', number: 23, failures: 4 }))
+        expect(review(content: updated).dig(:phases, :consolidation_commit, :traces_written)).to eq(1)
+        expect(review(content: updated)[:status]).to eq(:disabled)
+        expect(store.count).to eq(2)
+        expect(requests.map { |turn| turn[:operation] }).to eq(%i[narrate_journal narrate_journal])
+        expect(requests).not_to include(include(input: include(:verified_outcomes)))
+      end
+
+      it 'allows the first comparison after a generic question and a genuinely changed history afterwards' do
+        reply('Review the earlier check.', 'Compare the two changes.', 'The new head needs its own assessment.')
+        expect(review(content: history)[:status]).to eq(:completed)
+        expect(review(content: compared)[:status]).to eq(:completed)
+        expect(review(content: history)[:status]).to eq(:disabled)
+        revised = history.merge(evidence: history[:evidence].merge(evidence_id: 'head-31-revised', head_sha: 'revised'))
+        expect(review(content: revised)[:status]).to eq(:completed)
+        expect(store.count).to eq(3)
+      end
+
+      it 'does not suppress a history because a comparison failed before its checkpoint' do
+        reply(dream_response(content: 'Partial comparison', reason: :max_tokens), 'Review this check independently.')
+        expect(review(content: compared)[:status]).to eq(:deferred)
+        expect(review(content: history)[:status]).to eq(:completed)
+        expect(store.count).to eq(1)
+      end
+
+      it 'preserves prior exact receipts without inferring coverage that an older journal did not record' do
+        journal = Legion::Extensions::Agentic::Imagination::Dream::Helpers::DreamJournal
+        exact = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.growth_signature(content: compared)
+        data = { journal_scope: journal.scope(partition: store.partition_id), signatures: [exact], journal_narrative: 'Earlier comparison.' }
+        path = journal.write_entry(results: {}, phase_data: data)
+        original = File.read(path)
+        reply('Study the original evidence.')
+        expect(review(content: compared)[:status]).to eq(:disabled)
+        expect(review(content: history)[:status]).to eq(:completed)
+        expect(File.read(path)).to eq(original)
+        expect(store.count).to eq(1)
+      end
+    end
+
     it 'keeps a complete workflow question through the public journal, compaction and a later measured recovery' do
       operation = 'Legion::Extensions::Example::Runners::WarehouseDeliveries#send_report'
       question = "What changed on the route to #{operation}, and which successful delivery would confirm recovery?"
