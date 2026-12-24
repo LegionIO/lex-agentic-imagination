@@ -36,6 +36,37 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidenc
     store.write_trace(trace: helper.new_trace(type: :episodic, content_payload: payload, unresolved: true, emotional_intensity: 0.7, **extra))
   end
 
+  it 'fits both ranked evidence and the final payload when the serializer indents nested values' do
+    # Older MultiJson adapters can indent even when given pretty: false.
+    allow(described_class).to receive(:json_dump) { |item| Legion::JSON.dump(item, pretty: true) }
+    rows = [trace(id: 1, age: 100, content: "First café\nreview."), trace(id: 2, content: 'Second review.')]
+    observations = rows.map { |row| described_class.observation(trace: row) }
+    payload = { evidence: observations }
+    actual = Legion::JSON.dump(payload, pretty: true).bytesize
+    with_policy(prompt_bytes: actual - 1, trace_limit: 2, recent_limit: 0) do
+      selection = described_class.select(traces: rows, unresolved: rows, history: [], history_ids: %w[1 2], now: now)
+      expect(selection).to include(source_ids: ['1'], before_trace_id: '2')
+      expect(described_class.pack(groups: payload, budget: actual - 1)).to eq(evidence: observations.first(1))
+      expect(described_class.pack(groups: payload, budget: actual)).to eq(payload)
+    end
+  end
+
+  it 'honors the custom size of every evidence row with compact and indented JSON' do
+    groups = { evidence: %w[expensive allowed], partner_context: ['A cue'] }
+    [false, true].each do |indented|
+      allow(described_class).to receive(:json_dump) { |item| Legion::JSON.dump(item, pretty: indented) }
+      expected = { evidence: ['allowed'], partner_context: ['A cue'] }
+      budget = Legion::JSON.dump(expected, pretty: indented).bytesize
+      visited = []
+      packed = described_class.pack(groups: groups, budget: budget) do |row|
+        visited << row
+        row == 'expensive' ? budget : Legion::JSON.dump(row).bytesize
+      end
+      expect(visited).to eq(groups[:evidence])
+      expect(packed).to eq(expected)
+    end
+  end
+
   it 'makes progress on the oldest unreviewed work even with a higher ranked recent tail' do
     rows = [trace(id: 1, content: 'hidden', domain_tags: ['owner:other']), trace(id: 2, content: 'older', age: 600),
             trace(id: 3, content: 'already reviewed', age: 400), trace(id: 4, content: 'deferred', age: 300),

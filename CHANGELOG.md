@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [0.1.30] - 2026-12-24
+
+### Fixed
+- Measure the selected dream payload with the active JSON serializer when it adds indentation. Keep complete observations within the byte limit and resume omitted evidence on the next page. Preserve existing journal keys and the caller's row budget.
+
 ## [0.1.29] - 2026-12-24
 
 ### Fixed

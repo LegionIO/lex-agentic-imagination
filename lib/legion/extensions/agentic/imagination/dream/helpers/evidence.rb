@@ -42,7 +42,7 @@ module Legion
                   chosen, oversized = select_records(traces: traces, open_ids: open_ids, cues: cues, seen: seen, config: config, now: now, backlog: backlog)
                   narratives, signatures = narration_context(history: history, limit: config[:history_limit])
                   groups = { evidence: chosen, partner_context: interests, previous_narrations: narratives }
-                  packed = pack(groups: groups, budget: config[:prompt_bytes], lock_evidence: false) { |row| row[:bytes] }
+                  packed = pack(groups: groups, budget: config[:prompt_bytes], lock_evidence: false, ranked: true) { |row| row[:bytes] }
                   selection = admitted_selection(packed: packed || {}, open_ids: open_ids, seen: seen, history: history, signals: signals)
                   selection[:narration_signatures] = signatures
                   selection[:before_trace_id] = first_omission(backlog: backlog, signatures: selection[:signatures])
@@ -141,19 +141,28 @@ module Legion
 
                 # Selection shares space with recent history. Both requests keep
                 # those observations and cues ahead of any later phase outputs.
-                def pack(groups:, budget:, lock_evidence: true, **)
+                def pack(groups:, budget:, lock_evidence: true, ranked: false, **)
                   return groups.reject { |_key, rows| rows.empty? } if budget.nil?
                   return if budget < 2
 
                   remaining = budget - 2 # outer braces
                   packed = {}
-                  batches = lock_evidence ? [groups.slice(:evidence, :partner_context), groups.except(:evidence, :partner_context)] : [groups]
-                  batches.each do |batch|
+                  # A single digit and two brackets occupy three bytes in
+                  # compact JSON. Some adapters also add layout at each depth.
+                  measured = {} if json_dump([0]).bytesize > 3
+                  packing_order(groups: groups, lock_evidence: lock_evidence).each do |batch|
                     each_candidate(groups: batch) do |key, row|
                       size = key == :evidence && block_given? ? yield(row) : json_dump(row).bytesize
                       size += group_bytes(key: key) unless packed.key?(key)
                       size += 1 unless packed.empty? # comma between groups or array items
                       next if size > remaining
+
+                      if measured
+                        candidate = projected_payload(groups: measured, key: key, row: row, ranked: ranked)
+                        next if json_dump(candidate).bytesize > budget
+
+                        measured = candidate
+                      end
 
                       (packed[key] ||= []) << row
                       remaining -= size
@@ -313,6 +322,19 @@ module Legion
 
                 def group_bytes(key:)
                   json_dump({ key => [] }).bytesize - 2
+                end
+
+                # The selection pass retains ranking data locally. Only the
+                # corresponding observation appears in the serialized prompt.
+                def projected_payload(groups:, key:, row:, ranked:)
+                  value = ranked && key == :evidence ? observation(trace: row.fetch(:trace)) : row
+                  groups.merge(key => Array(groups[key]) + [value])
+                end
+
+                def packing_order(groups:, lock_evidence:)
+                  return [groups] unless lock_evidence
+
+                  [groups.slice(:evidence, :partner_context), groups.except(:evidence, :partner_context)]
                 end
 
                 def each_candidate(groups:)

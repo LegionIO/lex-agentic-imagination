@@ -5,7 +5,7 @@ Domain consolidation gem for imagination, creativity, and offline simulation. Bu
 ## Overview
 
 **Gem**: `lex-agentic-imagination`
-**Version**: 0.1.29
+**Version**: 0.1.30
 **Namespace**: `Legion::Extensions::Agentic::Imagination`
 
 Imagination disables remote invocation and MCP tool discovery at the extension
@@ -382,6 +382,10 @@ and separators. Selection packs whole records and leaves omitted evidence
 eligible for later cycles. If no new record can fit, the cycle reports a
 size error. Increase `context.prompt_bytes` or set `context.trace_bytes` to
 limit individual excerpts. This budget excludes the prompt instructions.
+When the active JSON serializer adds indentation, the selector measures the
+projected payload including that whitespace. A custom row size remains in
+force. The byte check leaves the serializer, journal keys and earlier
+receipts unchanged.
 
 Imagination 0.1.18 reads existing summary files without rewriting them.
 It accepts tabs, spaces or no whitespace around the first pipe and saves new
