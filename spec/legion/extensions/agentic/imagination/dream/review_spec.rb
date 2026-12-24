@@ -36,7 +36,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Client, :isolate
     end
   end
 
-  def install_review_clients
+  def install_review_clients(&generate)
     reflector = Class.new do
       def reflect(tick_results:, enhance: true, **)
         raise 'Unexpected enhanced tick metrics' if enhance
@@ -59,12 +59,14 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Client, :isolate
         raise 'Missing dream context' unless cognitive_state[:source] == :dream && evidence[:observations].any?
         raise 'Missing proposed check' unless evidence[:next_checks].any?
 
+        return generate_narration(evidence: evidence, prior: prior_narrations) if prepared_narrative.nil?
         return { success: false, status: :deferred, reason: :unusable_narration } if prepared_narrative == 'rejected reply'
         return { success: false, status: :skipped, reason: :repeated_dream } if prior_narrations.any? { |prior| prior.casecmp?(prepared_narrative) }
 
         { success: true, source: :journal, mood: :reflective, narrative: prepared_narrative, sections: { dream: evidence.keys } }
       end
     end
+    narrator.define_method(:generate_narration, &generate) if generate
     stub_const('Legion::Extensions::Agentic::Self::Reflection::Client', reflector)
     stub_const('Legion::Extensions::Agentic::Language::Narrator::Client', narrator)
   end
@@ -263,16 +265,57 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Client, :isolate
     expect(File.binread(old)).to eq(initial_bytes)
   end
 
-  it 'does not checkpoint a rejected reflection or feed it to the next attempt' do
-    install_review_clients
+  it 'asks Language for only the rejected reflection and keeps the accepted proposal and earlier approved context' do
+    calls = []
+    replacement = 'The latest successful startup needs a check against the old failure.'
+    screening = stub_const('Legion::Extensions::Agentic::Defense::EpistemicVigilance', Module.new)
+    allow(screening).to receive(:eligible_result?) { |text:, **| !text.include?('rejected reply') }
+    install_review_clients do |evidence:, prior:|
+      calls << [evidence, prior]
+      { success: true, source: :llm, narrative: replacement, mood: :reflective }
+    end
+    observe(text: first)
+    reply(joint, "ITEM: curious | 0.7 | rejected reply\n#{agenda}\nREFLECTION: rejected reply")
+    expect(client.execute_dream_cycle).to include(success: true)
+    observe(text: second)
+    result = client.execute_dream_cycle
+    expect(result).to include(success: true, status: :completed)
+    expect(result.dig(:phases, :dream_narration)).to include(source: :llm, narrative: replacement)
+    expect(result.dig(:phases, :consolidation_commit)).to include(traces_written: 1)
+    expect(requests.map { |r| r[:operation] }).to eq(%i[synthesize_agenda synthesize_agenda])
+    expect(calls).to eq([[{ observations: [second], next_checks: [check], hypotheses: [check] }, [reflection]]])
+    entry = File.read(Dir.glob(File.join(directory, 'dream-*.md')).max)
+    expect(entry).to include(replacement, check, second)
+    expect(entry).not_to include('rejected reply')
+  end
+
+  it 'does not checkpoint a second rejected reflection or feed it to the next attempt' do
+    calls = []
+    install_review_clients do |evidence:, prior:|
+      calls << [evidence, prior]
+      { success: false, status: :deferred, reason: :unusable_narration }
+    end
     observe(text: first)
     reply("#{agenda}\nREFLECTION: rejected reply", joint)
     expect(client.execute_dream_cycle).to include(success: false, status: :deferred, reason: :unusable_narration)
+    expect(calls).to eq([[{ observations: [first], next_checks: [check] }, []]])
     expect(Dir.children(directory)).to be_empty
     expect(store.count).to eq(1)
     expect(client.execute_dream_cycle).to include(success: true)
     expect(requests.last[:message]).not_to include('rejected reply')
     expect(store.count).to eq(2)
+  end
+
+  it 'defers without another request when recovery is disabled' do
+    install_review_clients
+    observe(text: first)
+    reply("#{agenda}\nREFLECTION: rejected reply")
+    policy = { agentic: { imagination: { dream: { recover_rejected_reply: false } } } }
+    Legion::Settings.with_overlay(extensions: policy) do
+      expect(client.execute_dream_cycle).to include(success: false, status: :deferred, reason: :unusable_narration)
+    end
+    expect(Dir.children(directory)).to be_empty
+    expect(store.count).to eq(1)
   end
 
   it 'stores a repeated narration as a notice, including a repeat recognized only by Language' do

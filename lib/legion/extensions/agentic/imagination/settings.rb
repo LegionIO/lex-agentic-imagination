@@ -32,7 +32,7 @@ module Legion
               contradiction_recency_weights:     { recency_weighted: 0.6, intensity_weighted: 0.3, balanced: 0.5 },
               partition_ttl:                     604_800,
               journal_enabled:                   true, journal_item_bytes: 16_384,
-              combine_agenda_and_journal:        true,
+              combine_agenda_and_journal:        true, recover_rejected_reply: true,
               journal_directory:                 'logs/dreams',
               compaction:                        {
                 enabled: true, batch_size: 8, min_batch_size: 2, max_batches_per_cycle: 2,

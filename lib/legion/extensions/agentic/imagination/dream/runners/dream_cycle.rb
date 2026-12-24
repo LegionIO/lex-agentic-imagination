@@ -452,15 +452,24 @@ module Legion
               def narrate_prepared(data:, narrative:)
                 # Language 0.1.18 can record an already completed reply without
                 # calling the model. Older hosts still use this cycle's journal.
-                if defined?(Legion::Extensions::Agentic::Language::Narrator::Client)
-                  client = Legion::Extensions::Agentic::Language::Narrator::Client.new
-                  if client.method(:narrate).parameters.include?(%i[key prepared_narrative])
-                    evidence = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.review(data: data)
-                    return client.narrate(tick_results: data.slice(:dream_reflection), cognitive_state: { source: :dream, evidence: evidence },
-                                          prior_narrations: Array(data[:previous_narrations]), prepared_narrative: narrative)
-                  end
+                client = Legion::Extensions::Agentic::Language::Narrator::Client.new if defined?(Legion::Extensions::Agentic::Language::Narrator::Client)
+                unless client && client.method(:narrate).parameters.include?(%i[key prepared_narrative])
+                  return { success: true, source: :llm, mood: :reflective, narrative: narrative }
                 end
-                { success: true, source: :llm, mood: :reflective, narrative: narrative }
+
+                evidence = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.review(data: data)
+                context = { tick_results: data.slice(:dream_reflection), cognitive_state: { source: :dream, evidence: evidence },
+                            prior_narrations: Array(data[:previous_narrations]) }
+                entry = client.narrate(**context, prepared_narrative: narrative)
+                return entry unless entry[:status] == :deferred && entry[:reason] == :unusable_narration
+                return entry unless Legion::Extensions::Agentic::Imagination.settings[:dream][:recover_rejected_reply] == true
+                return entry unless Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnhancer.available?
+
+                # Omitting prepared_narrative asks Language to generate from its
+                # screened projection. The rejected reply never enters the prompt.
+                log.warn { 'action=prepare_journal status=recovering reason=unusable_narration source=language' }
+                replacement = client.narrate(**context)
+                replacement[:source] == :mechanical ? entry : replacement
               end
 
               # Hosted cycles use fresh DreamStores. Keep one bounded receipt
@@ -657,7 +666,7 @@ module Legion
                 results[:compaction] = detail
                 log.info("[dream] compaction status=#{detail[:status]} batches=#{detail[:batches]} " \
                          "inputs=#{detail[:inputs]} summaries=#{detail[:summaries]}")
-                { success: !%i[deferred prompt_too_small].include?(detail[:status]), status: detail[:status], phases: results }
+                { success: !%i[deferred prompt_too_small].include?(detail[:status]), status: detail[:status], reason: detail[:reason], phases: results }.compact
               end
 
               def unresolved_trace?(trace:, thresholds:)

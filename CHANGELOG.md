@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.1.24] - 2026-12-24
+
+### Fixed
+- Keep accepted checks when Language rejects a completed reflection. Rebuild only the reflection from screened evidence and prior narration. Exclude rejected model proposals before they reach Memory.
+- Let a rejected, completed summary use a remaining compaction slot to rewrite the same notes. Report format, count, byte or screening failures without moving the checkpoint. Set `dream.recover_rejected_reply` to `false` to disable both recovery paths.
+
 ## [0.1.23] - 2026-12-23
 
 ### Fixed

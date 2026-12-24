@@ -5,7 +5,7 @@ Domain consolidation gem for imagination, creativity, and offline simulation. Bu
 ## Overview
 
 **Gem**: `lex-agentic-imagination`
-**Version**: 0.1.23
+**Version**: 0.1.24
 **Namespace**: `Legion::Extensions::Agentic::Imagination`
 
 Imagination disables remote invocation and MCP tool discovery at the extension
@@ -108,9 +108,13 @@ not create another agenda item or repeat the review. Empty cycles run their
 local checks without asking a model to infer work or writing blank journals.
 
 Self can nominate an existing question or check from the selected observations.
-Language 0.1.18 and later can screen the current prepared reflection without
-another inference. Rejected prose remains outside the journal and leaves the
-observations eligible for retry. The journal records both final phases. Apollo
+Language versions 0.1.18 and later screen the prepared reflection. If Language rejects a
+completed reflection, it can generate one replacement from its own screened
+observations, proposals and prior narrations. The replacement uses Language's
+narrator settings. The agenda stays local to that attempt until the
+reflection passes. Rejected prose stays out of the new request and journal.
+When Defense is loaded, Imagination also screens generated checks before
+adding them to the agenda. The journal records both final phases. Apollo
 provides optional knowledge promotion. The background cycle skips an absent
 Memory extension or a personal store. If the installed client cannot open
 a fresh store, the job fails.
@@ -205,6 +209,7 @@ to both the scheduled runner and standalone clients.
 | `journal_enabled` | `true` | Set to `false` to skip journal narration and disk writes. |
 | `journal_item_bytes` | `16384` | Positive UTF-8 byte limit for the displayed content of each agenda item. Model input limits are independent. |
 | `combine_agenda_and_journal` | `true` | Request one response with agenda lines followed by a reflection. Set to `false` to request the two separately. |
+| `recover_rejected_reply` | `true` | Allow one replacement for a completed reflection or summary rejected by validation. Incomplete turns and provider errors remain failures. |
 | `journal_directory` | `logs/dreams` | Relative paths resolve against the working directory at write time. |
 
 The audit uses `extensions.agentic.memory.trace.starting_strengths.episodic`
@@ -348,8 +353,12 @@ Imagination 0.1.18 reads existing summary files without rewriting them.
 It accepts tabs, spaces or no whitespace around the first pipe and saves new
 lines as `CHECK | Compare readers.`, `QUESTION | What changed?` or
 `CONFLICT | The dates differ.` Additional pipes in the text stay intact.
-Both the original and formatted lines must fit `summary_bytes`. If either
-exceeds it, the batch stays pending.
+Both the original and formatted lines must fit `summary_bytes`. If a completed
+reply fails validation, the cycle can spend one remaining
+`max_batches_per_cycle` slot to request a corrected summary of the same
+notes. The rejected text is excluded. With no available slot or another
+rejection, the entire batch stays pending. The rejection reason distinguishes
+`summary_format`, `summary_count`, `summary_bytes` and `unusable_summary`.
 
 The agenda and journal each request at most 32,768 output tokens by default.
 A smaller host limit takes precedence. Set `context.max_output_tokens` to

@@ -70,32 +70,49 @@ module Legion
                   return progress.merge(status: :waiting) if pending.empty? && progress[:retained]
                   return progress.merge(status: :current) if pending.empty?
 
-                  @limits[:max_batches_per_cycle].times do
-                    break if pending.empty?
-                    return progress.merge(status: :deferred, reason: :shutting_down) if Legion::Settings[:client][:shutting_down]
-
-                    batch = limited_batch(pending: pending, progress: progress)
-                    return incomplete_batch(progress: progress, batch: batch, pending: pending) if batch.size < @limits[:min_batch_size]
-
-                    summaries = Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnhancer.compact(
-                      sources: batch.map(&:last), limits: @limits
-                    )
-                    unless summaries
-                      log.warn { "action=compact_history status=deferred reason=no_valid_summary batch_size=#{batch.size}" }
-                      return progress.merge(status: :deferred)
-                    end
-
-                    commit!(cursor: batch.last.first, count: batch.size, summaries: summaries)
-                    pending.shift(batch.size)
-                    progress[:batches] += 1
-                    progress[:inputs] += batch.size
-                    progress[:summaries] += summaries.size
-                  end
-                  progress.merge(status: :compacted)
+                  compact_batches!(pending: pending, progress: progress)
                 end
               end
 
               private
+
+              def compact_batches!(pending:, progress:)
+                correction = false
+                @limits[:max_batches_per_cycle].downto(1) do |remaining|
+                  break if pending.empty?
+                  return progress.merge(status: :deferred, reason: :shutting_down) if Legion::Settings[:client][:shutting_down]
+
+                  batch = limited_batch(pending: pending, progress: progress)
+                  return incomplete_batch(progress: progress, batch: batch, pending: pending) if batch.size < @limits[:min_batch_size]
+
+                  rejection = nil
+                  summaries = Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnhancer.compact(
+                    sources: batch.map(&:last), limits: @limits, correction: correction
+                  ) { |reason| rejection = reason }
+                  unless summaries
+                    return progress.merge(status: :deferred, reason: :shutting_down) if Legion::Settings[:client][:shutting_down]
+
+                    # A correction uses a remaining batch slot. Never retry a
+                    # partial reply or move the cursor past a rejected batch.
+                    if rejection && !correction && remaining > 1 && @dream[:recover_rejected_reply] == true
+                      log.warn { "action=compact_history status=recovering reason=#{rejection} batch_size=#{batch.size}" }
+                      correction = true
+                      next
+                    end
+
+                    log.warn { "action=compact_history status=deferred reason=#{rejection || :no_valid_summary} batch_size=#{batch.size}" }
+                    return progress.merge(status: :deferred, reason: rejection).compact
+                  end
+
+                  correction = false
+                  commit!(cursor: batch.last.first, count: batch.size, summaries: summaries)
+                  pending.shift(batch.size)
+                  progress[:batches] += 1
+                  progress[:inputs] += batch.size
+                  progress[:summaries] += summaries.size
+                end
+                progress.merge(status: :compacted)
+              end
 
               def enabled?
                 @dream[:journal_enabled] && @limits[:enabled]

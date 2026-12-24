@@ -144,7 +144,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Compact
     summary = 'CHECK | é'
     allow(llm).to receive(:chat).and_return(dream_response(content: 'CHECK   | é'), dream_response(content: 'CHECK|é'))
     [[summary.bytesize, :deferred], [summary.bytesize - 1, :deferred], [summary.bytesize, :compacted]].each do |limit, status|
-      policy = { compaction: { summary_bytes: limit } }
+      policy = { compaction: { summary_bytes: limit, max_batches_per_cycle: 1 } }
       Legion::Settings.with_overlay(extensions: { agentic: { imagination: { dream: policy } } }) do
         expect(run_cycle(rows: rows)).to include(status: status)
       end
@@ -195,10 +195,66 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Compact
     good = dream_response(content: reply)
     allow(llm).to receive(:chat).and_return(good, dream_response(content: 'unverified content'), good)
     rows = notes(count: 16)
-    expect(run_cycle(rows: rows)).to include(status: :deferred, inputs: 8)
+    expect(run_cycle(rows: rows)).to include(status: :deferred, reason: :summary_format, inputs: 8)
     expect(run_cycle(rows: rows)).to include(status: :compacted, inputs: 8)
     expect(run_cycle(rows: rows)).to include(status: :current)
     expect(llm).to have_received(:chat).exactly(3).times
+  end
+
+  it 'spends only a remaining call on the exact rejected batch without replaying bad output or dropping later notes' do
+    rows = notes(count: 16)
+    correction = 'CHECK | Verify delivery.'
+    replies = ["QUESTION | What changed?\nMalformed conclusion.", correction, reply]
+    allow(llm).to receive(:chat) do |message:, system:, **|
+      inputs << [Legion::JSON.load(message.lines.last), system]
+      dream_response(content: replies.shift)
+    end
+    expect(run_cycle(rows: rows)).to eq(status: :compacted, batches: 1, inputs: 8, summaries: 1)
+    expect(described_class.new(scope: scope).recent).to eq([correction])
+    expect(inputs.size).to eq(2)
+    expect(inputs.last.first).to eq(inputs.first.first)
+    expect(inputs.last.last).not_to eq(inputs.first.last)
+    expect(inputs.last.last).not_to include('Malformed conclusion.')
+    expect(run_cycle(rows: rows)).to include(status: :compacted, inputs: 8)
+    expect(inputs.first.first + inputs.last.first).to eq(rows.map { |row| row.dig(:content_payload, :description) })
+    expect(run_cycle(rows: rows)).to include(status: :current)
+  end
+
+  it 'leaves a second rejected answer pending even with budget for further batches' do
+    rows = notes(count: 8)
+    screening = stub_const('Legion::Extensions::Agentic::Defense::EpistemicVigilance', Module.new)
+    allow(screening).to receive(:eligible_result?) { |text:, **| !text.include?('withheld') }
+    allow(llm).to receive(:chat).and_return(dream_response(content: 'CHECK | withheld'))
+    limits = { max_batches_per_cycle: 4 }
+    Legion::Settings.with_overlay(extensions: { agentic: { imagination: { dream: { compaction: limits } } } }) do
+      expect(run_cycle(rows: rows)).to include(status: :deferred, reason: :unusable_summary, inputs: 0, batches: 0)
+    end
+    expect(llm).to have_received(:chat).twice
+    expect(Dir.glob(File.join(@directory, 'compact-*.md'))).to be_empty
+    allow(llm).to receive(:chat).and_return(dream_response(content: reply))
+    expect(run_cycle(rows: rows)).to include(inputs: 8, batches: 1)
+  end
+
+  it 'does not make a correction request for an incomplete turn, a shutdown or disabled recovery' do
+    rows = notes(count: 8)
+    allow(llm).to receive(:chat).and_return(dream_response(content: 'CHECK | Partial', reason: :max_tokens))
+    expect(run_cycle(rows: rows)).to include(status: :deferred)
+    expect(llm).to have_received(:chat).once
+    allow(llm).to receive(:chat).and_return(dream_response(content: 'invalid'))
+    Legion::Settings.with_overlay(extensions: { agentic: { imagination: { dream: { recover_rejected_reply: false } } } }) do
+      expect(run_cycle(rows: rows)).to include(status: :deferred)
+    end
+    expect(llm).to have_received(:chat).twice
+    state = Legion::Settings[:client].merge(shutting_down: false)
+    allow(Legion::Settings).to receive(:[]).and_call_original
+    allow(Legion::Settings).to receive(:[]).with(:client).and_return(state)
+    allow(llm).to receive(:chat) do
+      state[:shutting_down] = true
+      dream_response(content: 'invalid')
+    end
+    expect(run_cycle(rows: rows)).to include(status: :deferred, reason: :shutting_down)
+    expect(llm).to have_received(:chat).exactly(3).times
+    expect(Dir.glob(File.join(@directory, 'compact-*.md'))).to be_empty
   end
 
   [:error, :max_tokens, :content_filter, :tool_use, nil].each do |reason|

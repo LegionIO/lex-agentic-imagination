@@ -21,6 +21,8 @@ module Legion
               extend Legion::JSON::Helper
               extend Legion::LLM::Helper
 
+              SUMMARY_LINE = /\A(QUESTION|CHECK|CONFLICT)\s*\|\s*(\S.*)\z/
+
               DREAM_SYSTEM_PROMPT = <<~PROMPT
                 You are the internal dream processor for an autonomous AI agent built on LegionIO.
                 During dream cycles you consolidate memory, resolve contradictions, and form agendas.
@@ -136,7 +138,7 @@ module Legion
                 raise
               end
 
-              def compact(sources:, limits:, **)
+              def compact(sources:, limits:, correction: false, **)
                 return unless available?
 
                 prompt = compaction_prompt(sources: sources, limits: limits)
@@ -146,6 +148,13 @@ module Legion
                 end
 
                 options = request_options(operation: :compact_dreams)
+                if correction
+                  options[:system] += <<~PROMPT
+                    Rewrite from the supplied notes only. Use plain lines with one allowed label and a pipe per line.
+                    Omit introductions, lists, Markdown, references to people and raw identifiers.
+                    Respect the requested count and byte limits. Keep open questions and checks tentative.
+                  PROMPT
+                end
                 options[:tokens] = { max: limits[:max_output_tokens] } if limits[:max_output_tokens]
                 started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :millisecond)
                 log.debug do
@@ -158,7 +167,12 @@ module Legion
                 text = response_text(response: response, operation: :compact_dreams, started: started)
                 return unless text
 
-                parse_compaction_response(text: text, limits: limits)
+                result = parse_compaction_response(text: text, limits: limits)
+                return result if result.is_a?(Array)
+
+                log.warn { "action=compact_dreams status=rejected reason=#{result} correction=#{correction}" }
+                yield result if block_given?
+                nil
               rescue StandardError => e
                 log.warn { "action=compact_dreams status=failed error_class=#{e.class}" }
                 raise
@@ -166,11 +180,14 @@ module Legion
 
               def parse_compaction_response(text:, limits:, **)
                 lines = text.lines.map(&:strip).reject(&:empty?)
-                return if lines.any? { |line| line.bytesize > limits[:summary_bytes] }
+                return :summary_bytes if lines.any? { |line| line.bytesize > limits[:summary_bytes] }
+
+                return :summary_format unless lines.all? { |line| SUMMARY_LINE.match?(line) }
 
                 summaries = lines.map { |line| compaction_summary(line: line) }.uniq
-                return unless summaries.size.between?(1, limits[:max_summaries_per_batch])
-                return unless summaries.all? { |summary| summary && summary.bytesize <= limits[:summary_bytes] }
+                return :unusable_summary if summaries.include?(nil)
+                return :summary_count unless summaries.size.between?(1, limits[:max_summaries_per_batch])
+                return :summary_bytes if summaries.any? { |summary| summary.bytesize > limits[:summary_bytes] }
 
                 log.debug { "action=compact_dreams status=accepted lines=#{lines.size} distinct_summaries=#{summaries.size}" }
                 summaries
@@ -179,7 +196,7 @@ module Legion
 
               # Older files preserve the model's spacing around the first pipe.
               def compaction_summary(line:, **)
-                match = line.match(/\A(QUESTION|CHECK|CONFLICT)\s*\|\s*(\S.*)\z/)
+                match = line.match(SUMMARY_LINE)
                 return unless match
 
                 text = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.historical_excerpt(text: match[2], limit: nil)
@@ -335,11 +352,17 @@ module Legion
                   type_sym = allowed.find { |candidate| candidate.to_s.casecmp?(type) }
                   next unless type_sym || prefix
 
+                  description = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.historical_excerpt(text: content.strip, limit: nil)
+                  if description.empty?
+                    log.warn { 'action=synthesize_agenda status=rejected reason=unusable_item' }
+                    next
+                  end
+
                   type_sym ||= :unresolved
                   items << {
                     type:    type_sym,
                     weight:  weight.to_f.clamp(0.0, 1.0),
-                    content: { description: content.strip, source: :llm }
+                    content: { description: description, source: :llm }
                   }
                   break if items.size == limit
                 end
