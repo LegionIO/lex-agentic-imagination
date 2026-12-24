@@ -14,7 +14,12 @@ module Legion
               use_runner false
               check_subtask false
 
-              def time(**) = Legion::Extensions::Agentic::Imagination.settings[:mental_simulation][:maintenance_interval]
+              def time(**)
+                seconds = Legion::Extensions::Agentic::Imagination.settings[:mental_simulation][:maintenance_interval]
+                return seconds if seconds.is_a?(Numeric) && seconds.real? && seconds.finite? && seconds.positive?
+
+                raise ArgumentError, 'mental_simulation.maintenance_interval must be a positive finite number of seconds'
+              end
 
               def runner_class = Legion::Extensions::Agentic::Imagination::MentalSimulation::Runners::MentalSimulation
 

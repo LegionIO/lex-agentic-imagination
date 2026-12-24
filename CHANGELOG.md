@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [0.1.25] - 2026-12-24
+
+### Fixed
+- Read the six remaining local timer intervals from Legion Settings. Preserve all nine existing cadences and reject nonpositive or nonfinite values before scheduling a timer.
+
 ## [0.1.24] - 2026-12-24
 
 ### Fixed

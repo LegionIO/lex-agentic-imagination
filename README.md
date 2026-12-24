@@ -5,7 +5,7 @@ Domain consolidation gem for imagination, creativity, and offline simulation. Bu
 ## Overview
 
 **Gem**: `lex-agentic-imagination`
-**Version**: 0.1.24
+**Version**: 0.1.25
 **Namespace**: `Legion::Extensions::Agentic::Imagination`
 
 Imagination disables remote invocation and MCP tool discovery at the extension
@@ -47,14 +47,21 @@ gem 'lex-agentic-memory', '>= 0.2.5'
 
 ## Scheduled work
 
-The LegionIO host discovers the following local timers. A standalone client runs only when called.
+The LegionIO host discovers the following local timers. Set a positive finite
+number of seconds under `extensions.agentic.imagination`. Each timer reads its
+interval at startup. A standalone client runs only when called.
 
-| Component | Default interval | Operation |
+| Setting | Default interval | Operation |
 |---|---|---|
-| Dream | 300 seconds | `execute_dream_cycle` runs nine phases for fresh evidence and compacts prior notes when only earlier dreams remain. |
-| Mental simulation | 300 seconds | `prune_completed` removes at most one completed, failed or aborted simulation and reports the count. Pending simulations stay in the engine. |
-| Time travel | 60 seconds | `update_mental_time_travel` decays waypoint vividness. |
-| Prospection | 300 seconds | `update_prospection` applies decay to scenarios. |
+| `dream.cycle_interval` | 300 seconds | `execute_dream_cycle` runs nine phases for fresh evidence and compacts prior notes when only earlier dreams remain. |
+| `mental_simulation.maintenance_interval` | 300 seconds | `prune_completed` removes at most one completed, failed or aborted simulation and reports the count. Pending simulations stay in the engine. |
+| `time_travel.maintenance_interval` | 60 seconds | `update_mental_time_travel` decays waypoint vividness. |
+| `prospection.decay_interval` | 300 seconds | `update_prospection` applies decay to scenarios. |
+| `alchemy.decay_interval` | 120 seconds | `decay_all` |
+| `aurora.decay_interval` | 60 seconds | `fade_all` |
+| `creativity.maintenance_interval` | 30 seconds | `creative_tick` |
+| `embodied_simulation.maintenance_interval` | 60 seconds | `update_embodied_simulation` |
+| `greenhouse.maintenance_interval` | 120 seconds | `tend_greenhouse` |
 
 Callers using the time travel runner directly should use
 `Legion::Extensions::Agentic::Imagination::TimeTravel::Runners::MentalTimeTravel`.
