@@ -56,19 +56,20 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Compact
     page.define_singleton_method(:dream_agenda_traces) do |since:, scopes:, newest: false, **|
       queries << [since, scopes, newest]
       rows.lazy.select { |row| !since || row[:created_at] >= since }.map do |row|
-        reads << row[:trace_id]
+        reads << [queries.length, row[:trace_id]]
         row
       end
     end
     policy = { compaction: { batch_size: 2, min_batch_size: 1, max_batches_per_cycle: 2 } }
     Legion::Settings.with_overlay(extensions: { agentic: { imagination: { dream: policy } } }) do
       expect(described_class.new(scope: scope).run(store: page, traces: [rows.last])).to include(inputs: 4)
-      expect(reads.length).to eq(6)
+      expect(reads.count { |query, _| query == 1 }).to eq(6)
+      expect(queries).to eq([[nil, [scope, nil], false], [stamp, [scope, nil], false], [stamp, [scope, nil], false]])
       expect(described_class.new(scope: scope).run(store: page, traces: [rows.last])).to include(inputs: 4)
       expect(described_class.new(scope: scope).run(store: page, traces: [rows.last])).to include(inputs: 1)
       expect(described_class.new(scope: scope).run(store: page, traces: [rows.last])).to include(status: :current)
     end
-    expect(queries.first(2)).to eq([[nil, [scope, nil], false], [stamp, [scope, nil], false]])
+    expect(queries.fetch(3)).to eq([stamp, [scope, nil], false])
     expected = rows.sort_by { |row| [row[:created_at], Digest::SHA256.hexdigest(row[:trace_id])] }
     expect(inputs.flat_map { |row| row[:sources] }).to eq(expected.map { |row| row[:content_payload][:description] })
   end
@@ -191,6 +192,55 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Compact
     expect(run_cycle(rows: notes(count: 8))).to include(inputs: 8, batches: 1)
   end
 
+  it 'retries only a chronological prefix on excess summaries and leaves a complete final group after restart' do
+    rows = notes(count: 20)
+    answers = [dream_response(content: (1..4).map { |i| "CHECK | Consider option #{i}." }.join("\n"))]
+    allow(llm).to receive(:chat) do |message:, **|
+      inputs << Legion::JSON.load(message.lines.last)
+      answers.shift || dream_response(content: reply)
+    end
+    expect(run_cycle(rows: rows.reverse)).to include(status: :compacted, inputs: 3, batches: 1)
+    expect(inputs.last).to eq(inputs.first.take(3))
+    expect(run_cycle(rows: rows)).to include(status: :compacted, inputs: 15, batches: 2)
+    expect(run_cycle(rows: rows)).to include(status: :compacted, inputs: 2, batches: 1)
+    expect(run_cycle(rows: rows)).to include(status: :current)
+    expect(inputs.map(&:length)).to eq([8, 3, 8, 7, 2])
+    expect(inputs.drop(1).flatten).to eq(rows.map { |row| row.dig(:content_payload, :description) })
+  end
+
+  it 'preserves prior credits when a later batch is rejected and applies the configured count on retry' do
+    rows = notes(count: 12)
+    received = []
+    limits = { batch_size: 6, max_summaries_per_batch: 2, max_batches_per_cycle: 2 }
+    allow(llm).to receive(:chat) do |message:, **|
+      received << Legion::JSON.load(message.lines.last)
+      content = [2, 3].include?(received.length) ? "#{reply}\nCONFLICT | Third finding." : reply
+      dream_response(content: content)
+    end
+    Legion::Settings.with_overlay(extensions: { agentic: { imagination: { dream: { compaction: limits } } } }) do
+      expect(run_cycle(rows: rows)).to include(status: :deferred, reason: :summary_count, inputs: 6)
+      expect(run_cycle(rows: rows)).to include(status: :compacted, inputs: 2)
+      expect(run_cycle(rows: rows)).to include(status: :compacted, inputs: 4)
+      expect(run_cycle(rows: rows)).to include(status: :current)
+    end
+    expect(received.map(&:length)).to eq([6, 6, 6, 2, 4])
+    expect(received[1]).to eq(received[2])
+    expect(received.values_at(0, 3, 4).flatten).to eq(rows.map { |row| row.dig(:content_payload, :description) })
+  end
+
+  it 'leaves a repeatedly rejected single note pending until a valid answer arrives' do
+    rows = notes(count: 2)
+    limits = { batch_size: 1, min_batch_size: 1, max_summaries_per_batch: 1, max_batches_per_cycle: 3 }
+    Legion::Settings.with_overlay(extensions: { agentic: { imagination: { dream: { compaction: limits } } } }) do
+      2.times { expect(run_cycle(rows: rows)).to include(status: :deferred, reason: :summary_count, inputs: 0) }
+      expect(inputs.map { |item| item[:sources] }).to eq(Array.new(4) { ['note 0'] })
+      expect(Dir.glob(File.join(@directory, 'compact-*.md'))).to be_empty
+      allow(llm).to receive(:chat).and_return(dream_response(content: 'CHECK | Check the result.'))
+      expect(run_cycle(rows: rows)).to include(status: :compacted, inputs: 2)
+      expect(run_cycle(rows: rows)).to include(status: :current)
+    end
+  end
+
   it 'does not advance the checkpoint when a batch returns invalid output' do
     good = dream_response(content: reply)
     allow(llm).to receive(:chat).and_return(good, dream_response(content: 'unverified content'), good)
@@ -294,6 +344,86 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Compact
     expect(inputs.first[:text]).not_to include('withheld', 'Do not include.')
   end
 
+  it 'rechecks ordinary agenda text on the live page and accepts only the revised batch after a restart' do
+    rows = notes(count: 8)
+    reads = []
+    page = Object.new
+    page.define_singleton_method(:dream_agenda_traces) do |since:, scopes:, **|
+      reads << [since, scopes]
+      rows.lazy.select { |row| !since || row[:created_at] >= since }
+    end
+    allow(llm).to receive(:chat) do |message:, **|
+      inputs << Legion::JSON.load(message.lines.last)
+      rows.first[:content_payload][:description] = 'Revised note'
+      dream_response(content: reply)
+    end
+    run = -> { described_class.new(scope: scope).run(store: page, traces: []) }
+    expect(run.call).to include(status: :waiting, reason: :stale_source, inputs: 0)
+    expect(reads).to eq([[nil, [scope, nil]], [rows.first[:created_at], [scope, nil]]])
+    expect(Dir.glob(File.join(@directory, 'compact-*.md'))).to be_empty
+    expect(run.call).to include(status: :compacted, inputs: 8)
+    expect(run.call).to include(status: :current)
+    expect(inputs.map(&:first)).to eq(['note 0', 'Revised note'])
+    expect(inputs.first.drop(1)).to eq(inputs.last.drop(1))
+  end
+
+  %i[erased reassigned].each do |change|
+    it "keeps the cursor before a source #{change} during inference" do
+      rows = notes(count: 8)
+      allow(llm).to receive(:chat) do |message:, **|
+        inputs << Legion::JSON.load(message.lines.last)
+        if change == :erased
+          rows.first[:storage_tier] = :erased
+        else
+          rows.first[:content_payload][:dream_scope] = 'b' * 64
+        end
+        dream_response(content: reply)
+      end
+      expect(run_cycle(rows: rows)).to include(status: :waiting, reason: :stale_source, inputs: 0)
+      expect(described_class.new(scope: scope).recent).to be_empty
+      expect(run_cycle(rows: rows)).to include(status: :compacted, inputs: 7)
+      expect(inputs.last).to eq(inputs.first.drop(1))
+    end
+  end
+
+  it 'keeps a valid batch when only reinforcement and decay metadata change' do
+    rows = notes(count: 8)
+    allow(llm).to receive(:chat) do
+      rows.first.merge!(reinforcement_count: 4, strength: 0.8, last_decayed: Time.now.utc)
+      dream_response(content: reply)
+    end
+    expect(run_cycle(rows: rows)).to include(status: :compacted, inputs: 8)
+    expect(run_cycle(rows: rows)).to include(status: :current)
+    expect(llm).to have_received(:chat).once
+  end
+
+  %i[revised withdrawn].each do |change|
+    it "keeps a mixed batch pending if its journal is #{change} during inference" do
+      journal = Legion::Extensions::Agentic::Imagination::Dream::Helpers::DreamJournal
+      journal.write_entry(results: {}, phase_data: { journal_scope: scope, journal_narrative: 'Original reflection.' })
+      file = Dir.glob(File.join(@directory, 'dream-*.md')).fetch(0)
+      rows = notes(count: 2)
+      allow(llm).to receive(:chat) do |message:, **|
+        inputs << Legion::JSON.load(message.lines.last)
+        if inputs.one?
+          if change == :revised
+            File.write(file, File.read(file).sub('Original reflection.', 'Updated reflection.'))
+          else
+            File.rename(file, "#{file}.retired")
+          end
+        end
+        dream_response(content: reply)
+      end
+      expect(run_cycle(rows: rows)).to include(status: :waiting, reason: :stale_source, inputs: 0)
+      expect(Dir.glob(File.join(@directory, 'compact-*.md'))).to be_empty
+      expect(run_cycle(rows: rows)).to include(status: :compacted)
+      expect(inputs.first).to include('Original reflection.')
+      remaining = rows.map { |row| row.dig(:content_payload, :description) }
+      remaining << 'Updated reflection.' if change == :revised
+      expect(inputs.last).to eq(remaining)
+    end
+  end
+
   it 'keeps the full question within the configured UTF-8 limit or leaves the note pending for retry' do
     rows = notes(count: 2)
     question = '¿Se confirmó la entrega?'
@@ -338,7 +468,9 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Compact
       expected = { status: :compacted, inputs: 2, retained: { question_prompt_bytes: 8 } }
       expect(run_cycle(rows: rows.reverse)).to include(expected)
       page = Object.new
-      page.define_singleton_method(:dream_agenda_traces) { |**| rows.lazy }
+      page.define_singleton_method(:dream_agenda_traces) do |since:, **|
+        rows.lazy.select { |row| !since || row[:created_at] >= since }
+      end
       expect(described_class.new(scope: 'b' * 64).run(store: page, traces: [])).to include(expected)
       expect(inputs.map { |entry| entry[:sources] }).to eq([['note 8', 'note 9']] * 2)
       expect(inputs.map { |entry| entry[:text].bytesize }).to all(be <= limits[:prompt_bytes])

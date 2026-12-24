@@ -5,7 +5,7 @@ Domain consolidation gem for imagination, creativity, and offline simulation. Bu
 ## Overview
 
 **Gem**: `lex-agentic-imagination`
-**Version**: 0.1.28
+**Version**: 0.1.29
 **Namespace**: `Legion::Extensions::Agentic::Imagination`
 
 Imagination disables remote invocation and MCP tool discovery at the extension
@@ -357,10 +357,14 @@ that question. Reducing the minimum batch size can also let a complete
 question fit the prompt. A lone question waits for enough new notes to
 meet the configured minimum. The original text stays in Memory.
 
-Before accepting the summary, Imagination checks that the question is
-still visible and unchanged. If a source disappears during review, the
-batch waits with reason `stale_question`. A successful batch records
-which reconsidered questions it used. Keep the `-q` numbered files
+Before accepting a summary, Imagination rereads the submitted agenda notes
+and journal reflections. If the material changes, disappears or moves to
+another scope, the batch waits with reason `stale_source` or
+`stale_question` for a reconsidered question. Reinforcement and decay alone
+do not invalidate a note. The selection and commit logs share a signature
+of the ordered source keys so equal input lengths can be distinguished.
+A successful batch records which reconsidered questions it used.
+Keep the `-q` numbered files
 alongside ordinary checkpoints so restarts retain both records.
 Earlier releases did not identify skipped questions, so their checkpoints
 retain their original position. Scoped questions remain eligible for the
@@ -385,9 +389,12 @@ lines as `CHECK | Compare readers.`, `QUESTION | What changed?` or
 `CONFLICT | The dates differ.` Additional pipes in the text stay intact.
 Both the original and formatted lines must fit `summary_bytes`. If a completed
 reply fails validation, the cycle can spend one remaining
-`max_batches_per_cycle` slot to request a corrected summary of the same
-notes. The rejected text is excluded. With no available slot or another
-rejection, the entire batch stays pending. The rejection reason distinguishes
+`max_batches_per_cycle` slot on a correction. For excess summaries, it
+retries the oldest notes up to `max_summaries_per_batch`, respecting
+`min_batch_size`. A group too small to split stays whole. Other format
+errors retry the same notes. The rejected text is excluded. Only the
+accepted portion advances the checkpoint. With no available slot or a
+second rejection, the entire batch stays pending. The rejection reason distinguishes
 `summary_format`, `summary_count`, `summary_bytes` and `unusable_summary`.
 
 The agenda and journal each request at most 32,768 output tokens by default.
@@ -448,8 +455,11 @@ lines with the same type and wording use one slot. Zero omits them.
 To turn off compaction altogether, set
 `compaction.enabled` to false. A disabled journal also disables compaction.
 With default limits, 378 eligible short notes require 48 successful requests
-across 24 compaction cycles. If the router cannot admit a batch, its
-checkpoint stays put. Lower `batch_size` for deployments with smaller windows.
+across 24 compaction cycles. The selector can look ahead one minimum group
+in each source stream to avoid leaving a final note alone. The model still
+receives at most eight notes per call and two calls per cycle by default.
+If the router cannot admit a batch, its checkpoint stays put. Lower
+`batch_size` for deployments with smaller windows.
 
 ### Mental simulation settings
 

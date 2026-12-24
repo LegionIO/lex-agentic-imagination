@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.1.29] - 2026-12-24
+
+### Fixed
+- Recheck each agenda note and journal reflection after inference. A changed, erased or reassigned source leaves its batch pending. Reinforcing an unchanged note still allows the summary to commit.
+- When a reply exceeds the configured summary count, spend the existing correction attempt on a smaller chronological group when possible. Only accepted inputs advance the checkpoint.
+
 ## [0.1.28] - 2026-12-24
 
 ### Fixed
