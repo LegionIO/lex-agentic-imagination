@@ -11,7 +11,7 @@ jobs:
     uses: LegionIO/.github/.github/workflows/ci.yml@main
     with:
       companion-gems: >-
-        ${{ github.event_name == 'pull_request' && '{"legion-llm":{"repository":"LegionIO/legion-llm","ref":"718457b43815e90a50a650ba8c861a6e73555ac0"},"lex-llm":{"repository":"LegionIO/lex-llm","ref":"0dfba89882cb41f845fbb64404923f7cfa533eba"},"lex-agentic-memory":{"repository":"LegionIO/lex-agentic-memory","ref":"dcf2a8eba67c12b3d38c1f84e125ef772e0e87b1"},"lex-agentic-language":{"repository":"LegionIO/lex-agentic-language","ref":"33220364272d30772c3d82a11cf70768c96d4074"},"lex-agentic-defense":{"repository":"LegionIO/lex-agentic-defense","ref":"a670db039e35d06f30fbeda6361c7d1c71783f4e"}}' || '{}' }}
+        ${{ github.event_name == 'pull_request' && '{"legion-llm":{"repository":"LegionIO/legion-llm","ref":"7e8f77758af05c1473667fdf2699e34702e5ea59"},"lex-llm":{"repository":"LegionIO/lex-llm","ref":"0dfba89882cb41f845fbb64404923f7cfa533eba"},"lex-agentic-memory":{"repository":"LegionIO/lex-agentic-memory","ref":"098ea741208dbfeb21fc9c16a350b216f203893c"},"lex-agentic-language":{"repository":"LegionIO/lex-agentic-language","ref":"7c1318ed7bf62821d50864d73f21ad30b3802f5c"},"lex-agentic-defense":{"repository":"LegionIO/lex-agentic-defense","ref":"3d7fbec60957c4733e2faa22ff0e352bfa2d1bcc"}}' || '{}' }}
 
   excluded-files:
     uses: LegionIO/.github/.github/workflows/excluded-files.yml@main
@@ -20,7 +20,7 @@ jobs:
     uses: LegionIO/.github/.github/workflows/security-scan.yml@main
     with:
       companion-gems: >-
-        ${{ github.event_name == 'pull_request' && '{"legion-llm":{"repository":"LegionIO/legion-llm","ref":"718457b43815e90a50a650ba8c861a6e73555ac0"},"lex-llm":{"repository":"LegionIO/lex-llm","ref":"0dfba89882cb41f845fbb64404923f7cfa533eba"},"lex-agentic-memory":{"repository":"LegionIO/lex-agentic-memory","ref":"dcf2a8eba67c12b3d38c1f84e125ef772e0e87b1"},"lex-agentic-language":{"repository":"LegionIO/lex-agentic-language","ref":"33220364272d30772c3d82a11cf70768c96d4074"},"lex-agentic-defense":{"repository":"LegionIO/lex-agentic-defense","ref":"a670db039e35d06f30fbeda6361c7d1c71783f4e"}}' || '{}' }}
+        ${{ github.event_name == 'pull_request' && '{"legion-llm":{"repository":"LegionIO/legion-llm","ref":"7e8f77758af05c1473667fdf2699e34702e5ea59"},"lex-llm":{"repository":"LegionIO/lex-llm","ref":"0dfba89882cb41f845fbb64404923f7cfa533eba"},"lex-agentic-memory":{"repository":"LegionIO/lex-agentic-memory","ref":"098ea741208dbfeb21fc9c16a350b216f203893c"},"lex-agentic-language":{"repository":"LegionIO/lex-agentic-language","ref":"7c1318ed7bf62821d50864d73f21ad30b3802f5c"},"lex-agentic-defense":{"repository":"LegionIO/lex-agentic-defense","ref":"3d7fbec60957c4733e2faa22ff0e352bfa2d1bcc"}}' || '{}' }}
 
   version-changelog:
     uses: LegionIO/.github/.github/workflows/version-changelog.yml@main
