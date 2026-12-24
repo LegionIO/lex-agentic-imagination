@@ -67,6 +67,7 @@ module Legion
                   # in its semantic trace as well as the journal reflection.
                   item = findings.find { |row| row[:forecast_entry] == selected[:entry] }
                   item[:content][:question] = question if item
+                  yield question if block_given?
                   statements = records.map do |row|
                     facts = "#{observation(record: row)} #{comparison(record: row)}"
                     row[:later_completion] ? facts : "#{facts} Recovery still needs confirmation."

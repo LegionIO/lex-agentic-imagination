@@ -661,6 +661,94 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Client, :isolate
         File.read(Dir.glob(File.join(directory, 'dream-*.md')).max)
       end
 
+      context 'when the selected check differs from the first agenda question' do
+        let(:reviewed) { {} }
+        let(:other_finding) do
+          source = measurement.merge(function: 'deliver', task_ids: [21, 22], relationship_id: 23,
+                                     synapse_id: 24, proposal_id: 25, challenge_id: 26)
+          finding.merge(weight: 0.4, content: finding[:content].merge(gap_name: 'Examples::Jobs#deliver', evidence: source))
+        end
+
+        before do
+          recorded = reviewed
+          reflector = Class.new do
+            def reflect(**) = {}
+
+            define_method(:reflect_on_dream) do |dream_results:, enhance: true, **|
+              raise 'unexpected model request' if enhance
+
+              recorded[:self] = dream_results.fetch(:evidence)
+              { source: :mechanical, reflection: recorded[:self].fetch(:questions).first, proposal: { field: :questions, index: 0 } }
+            end
+          end
+          narrator = Class.new do
+            define_method(:narrate) do |cognitive_state:, prepared_narrative: nil, **|
+              recorded[:language] = cognitive_state.fetch(:evidence)
+              { success: true, source: :journal, narrative: prepared_narrative }
+            end
+          end
+          stub_const('Legion::Extensions::Agentic::Self::Reflection::Client', reflector)
+          stub_const('Legion::Extensions::Agentic::Language::Narrator::Client', narrator)
+        end
+
+        def selected_review(choice:, items:, recoveries: [])
+          allow(Legion::Extensions::MindGrowth::Runners::DreamIdeation)
+            .to receive(:dream_agenda_items).and_return(success: true, items: items, recoveries: recoveries)
+          reply(Legion::JSON.dump({ check: choice }))
+          expect(client.execute_dream_cycle[:status]).to eq(:completed)
+          expect(requests.map { |row| row[:operation] }).to eq([:narrate_journal])
+
+          options = requests.first.dig(:input, :workflow_reviews).flat_map { |row| row[:next_checks].to_a }.to_h
+          selected = options.fetch(choice.to_sym)
+          expect(reviewed.keys).to contain_exactly(:self, :language)
+          reviewed.each_value do |evidence|
+            expect(evidence.fetch(:questions)).to eq([selected])
+            expect(evidence.fetch(:outcomes).size).to eq(items.size + recoveries.size)
+          end
+          expect(latest_entry).to include("## Phase 8: Dream Reflection\n\n#{selected}")
+          selected
+        end
+
+        it 'keeps the lower-weight choice on its own trace and supplies it to both readers' do
+          selected = selected_review(choice: 'compare_2', items: [finding, other_finding])
+          expect(selected).to include('Examples::Jobs#deliver')
+          questions = store.all_traces.to_h { |row| row[:content_payload].values_at(:gap_name, :question) }
+          expect(questions.fetch('Examples::Jobs#deliver')).to eq(selected)
+          expect(questions.fetch('Examples::Jobs#report')).not_to eq(selected)
+        end
+
+        it 'retains the proposed check for a recovery without replacing the open route or adding a trace' do
+          recovery.merge!(challenge_outcome: 'incorrect', observed_outcome: 'success')
+          selected = selected_review(choice: 'compare_1', items: [other_finding], recoveries: [recovery])
+          expect(selected).to include('Examples::Jobs#report')
+          expect(store.count).to eq(1)
+          expect(store.all_traces.first.dig(:content_payload, :question)).to include('Examples::Jobs#deliver')
+        end
+
+        it 'withholds a fallback observation when Self cannot admit the selected question' do
+          limited = Class.new do
+            def reflect(**) = {}
+
+            def reflect_on_dream(dream_results:, enhance: true, **)
+              raise 'unexpected model request' if enhance
+
+              { source: :mechanical, reflection: dream_results.dig(:evidence, :outcomes).last }
+            end
+          end
+          stub_const('Legion::Extensions::Agentic::Self::Reflection::Client', limited)
+          recovery.merge!(challenge_outcome: 'incorrect', observed_outcome: 'success')
+          allow(Legion::Extensions::MindGrowth::Runners::DreamIdeation)
+            .to receive(:dream_agenda_items).and_return(success: true, items: [other_finding], recoveries: [recovery])
+          reply(compare)
+          result = client.execute_dream_cycle
+          expect(result[:status]).to eq(:completed)
+          expect(result.dig(:phases, :dream_reflection)).to include(status: :skipped, reason: :workflow_check_withheld)
+          expect(latest_entry).to include(reviewed.dig(:language, :questions).first, 'Skipped: workflow_check_withheld')
+          expect(store.count).to eq(1)
+          expect(requests.length).to eq(1)
+        end
+      end
+
       it 'chooses a prospective check while the next outcome is unknown' do
         reply(compare)
         expect(client.execute_dream_cycle[:status]).to eq(:completed)

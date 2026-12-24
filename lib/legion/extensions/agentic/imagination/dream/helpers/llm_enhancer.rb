@@ -162,7 +162,7 @@ module Legion
 
               # Generate a narrative summary of the dream cycle for the journal.
               # Returns a markdown string.
-              def narrate_journal(results:, phase_data:, **)
+              def narrate_journal(results:, phase_data:, **, &)
                 return unless available?
 
                 prompt = build_journal_prompt(results, phase_data)
@@ -183,7 +183,7 @@ module Legion
                 return text unless reviews
 
                 Legion::Extensions::Agentic::Imagination::Dream::Helpers::WorkflowForecast.complete!(
-                  text: text, records: reviews, findings: phase_data.fetch(:growth_items)
+                  text: text, records: reviews, findings: phase_data.fetch(:growth_items), &
                 )
               rescue StandardError => e
                 log.warn { "action=narrate_journal status=failed error_class=#{e.class}" }

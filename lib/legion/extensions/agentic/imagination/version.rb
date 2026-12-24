@@ -4,7 +4,7 @@ module Legion
   module Extensions
     module Agentic
       module Imagination
-        VERSION = '0.1.32'
+        VERSION = '0.1.33'
       end
     end
   end

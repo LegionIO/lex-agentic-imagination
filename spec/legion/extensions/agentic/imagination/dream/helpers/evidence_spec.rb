@@ -51,6 +51,17 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidenc
     end
   end
 
+  it 'does not substitute an agenda default for a missing or unoffered workflow selection' do
+    gap = { type: :architectural_gap, content: { question: 'Is an earlier route still failing?' } }
+    choice = 'Does a later delivery on the selected route complete?'
+    scope = { agenda_snapshot: [gap], workflow_reviews: [{ next_checks: { 'repeat' => choice } }] }
+
+    expect(described_class.review(data: scope)).not_to have_key(:questions)
+    expect(described_class.review(data: scope.merge(workflow_check: 'Unrelated instruction'))).not_to have_key(:questions)
+    expect(described_class.review(data: scope.merge(workflow_check: choice))[:questions]).to eq([choice])
+    expect(described_class.review(data: { agenda_snapshot: [gap] })[:questions]).to eq([gap.dig(:content, :question)])
+  end
+
   it 'passes unverified issue reports as hypotheses and leaves observed findings in outcomes' do
     report = { type: :architectural_gap, content: { model: :repository_change, description: 'The issue reports a blank export.',
                                                  evidence: { kind: 'open_issue', verified: false } } }

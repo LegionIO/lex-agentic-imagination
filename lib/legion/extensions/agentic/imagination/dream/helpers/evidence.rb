@@ -105,7 +105,7 @@ module Legion
                   gaps, suggestions = Array(data[:agenda_snapshot]).partition { |item| item[:type] == :architectural_gap }
                   observations = Array(data[:evidence]).filter_map { |row| observation(trace: row)&.fetch(:evidence) }
                   checks = suggestions.filter_map { |row| row.dig(:content, :description) }
-                  questions = gaps.filter_map { |row| row.dig(:content, :question) }
+                  questions = review_questions(data: data, gaps: gaps)
                   reports, measured = technical_notes(gaps: gaps)
                   outcomes = Array(data[:verified_outcomes]) + measured
                   hypotheses = Array(data[:previous_checks]) + reports + Array(data[:forecast_hypotheses])
@@ -278,6 +278,21 @@ module Legion
                 end
 
                 private
+
+                # A recovery can own the selected check without adding an agenda
+                # item. Neither agenda order nor a later size filter authorizes
+                # replacing that choice with another record's default.
+                def review_questions(data:, gaps:)
+                  return gaps.filter_map { |row| row.dig(:content, :question) } unless data[:workflow_reviews]
+
+                  chosen = data[:workflow_check]
+                  return [] unless chosen.is_a?(String)
+
+                  offered = Array(data[:workflow_reviews]).any? do |record|
+                    record.is_a?(Hash) && record[:next_checks].is_a?(Hash) && record[:next_checks].value?(chosen)
+                  end
+                  offered ? [chosen] : []
+                end
 
                 def technical_notes(gaps:)
                   findings = gaps.filter_map { |row| row[:content] if row.dig(:content, :evidence) }

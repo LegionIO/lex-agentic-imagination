@@ -389,8 +389,13 @@ module Legion
                 # Earlier optional Self clients ignore enhance and start another
                 # model call. Use the explicit local selection API from 0.1.18.
                 if evidence.any? && client.method(:reflect_on_dream).parameters.include?(%i[key enhance])
-                  data[:dream_reflection] = client.reflect_on_dream(dream_results: { evidence: evidence }, enhance: false)
-                  result = result.merge(data[:dream_reflection])
+                  review = client.reflect_on_dream(dream_results: { evidence: evidence }, enhance: false)
+                  if data[:workflow_reviews] && !selected_workflow_check?(review: review, evidence: evidence, chosen: data[:workflow_check])
+                    log.debug { 'action=dream_reflection status=skipped reason=workflow_check_withheld' }
+                    review = { status: :skipped, reason: :workflow_check_withheld }
+                  end
+                  data[:dream_reflection] = review
+                  result = result.merge(review)
                 end
                 data[:dream_health] = result[:cognitive_health]
                 log.debug do
@@ -451,6 +456,17 @@ module Legion
               def unmeasured_identity(reason:)
                 log.debug { "action=identity_entropy status=skipped reason=#{reason}" }
                 { status: :skipped, meaningful: false, reason: reason, entropy: nil, classification: nil, trend: nil, in_range: nil }
+              end
+
+              # Self may drop a long question and return the first available
+              # observation. That observation can belong to a different route.
+              def selected_workflow_check?(review:, evidence:, chosen:)
+                return false unless chosen && evidence[:questions] == [chosen]
+
+                proposal = review[:proposal]
+                return proposal.values_at(:field, :index) == [:questions, 0] if proposal.is_a?(Hash)
+
+                review[:reflection] == chosen
               end
 
               def narrate_prepared(data:, narrative:)
@@ -561,7 +577,12 @@ module Legion
                 else
                   return { status: :skipped } unless Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnhancer.available?
 
-                  narrative = Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnhancer.narrate_journal(results: results, phase_data: preview)
+                  narrative = Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnhancer.narrate_journal(
+                    results: results, phase_data: preview
+                  ) do |question|
+                    data[:workflow_check] = question
+                    preview[:workflow_check] = question
+                  end
                 end
                 return { status: :deferred, reason: data[:workflow_reviews] ? :invalid_forecast_choice : :empty_journal } unless narrative
 

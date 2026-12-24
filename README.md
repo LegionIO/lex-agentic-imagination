@@ -5,7 +5,7 @@ Domain consolidation gem for imagination, creativity, and offline simulation. Bu
 ## Overview
 
 **Gem**: `lex-agentic-imagination`
-**Version**: 0.1.32
+**Version**: 0.1.33
 **Namespace**: `Legion::Extensions::Agentic::Imagination`
 
 Imagination disables remote invocation and MCP tool discovery at the extension
@@ -130,6 +130,12 @@ The model chooses a distinguishing check using the current measurements
 and earlier questions. The journal takes the measurements directly from
 the receipts. A selected check for an open delivery is also saved in its
 agenda trace. A recovery adds context without creating a new task.
+
+Language and Self receive the validated question in the same review,
+even when its source is a recovery or another finding has a higher
+agenda weight. If Self cannot admit that question, Phase 8 reports
+`workflow_check_withheld`. The primary reflection and other agenda
+items retain their own checks.
 
 An invalid selection or a rejected review leaves the evidence pending.
 The next eligible cycle can retry it. New workflow journal entries keep

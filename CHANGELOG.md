@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [0.1.33] - 2026-12-24
+
+### Fixed
+- Carry the selected workflow check through Language and Self reflection. Keep the question attached to its original finding and allow a recovery to supply the check without creating another agenda item.
+
 ## [0.1.32] - 2026-12-24
 
 ### Fixed
