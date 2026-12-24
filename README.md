@@ -5,7 +5,7 @@ Domain consolidation gem for imagination, creativity, and offline simulation. Bu
 ## Overview
 
 **Gem**: `lex-agentic-imagination`
-**Version**: 0.1.26
+**Version**: 0.1.27
 **Namespace**: `Legion::Extensions::Agentic::Imagination`
 
 Imagination disables remote invocation and MCP tool discovery at the extension
@@ -340,9 +340,23 @@ If the full question exceeds that limit or prevents a minimum batch from
 fitting the encoded prompt, the note stays in Memory. The compaction result
 reports counts under `retained` by reason (`question_source_bytes` or
 `question_prompt_bytes`). Later eligible notes can advance the checkpoint.
-After it advances past an oversized note, the original remains in Memory
-and will not automatically reenter compaction. Scoped questions remain
-eligible for the normal previous-check lookup.
+
+Starting in 0.1.27, a batch that passes an oversized question saves its
+timestamp, digests and limiting settings in the same Markdown checkpoint.
+Raising or removing the relevant limit lets the next compaction revisit
+that question. Reducing the minimum batch size can also let a complete
+question fit the prompt. A lone question waits for enough new notes to
+meet the configured minimum. The original text stays in Memory.
+
+Before accepting the summary, Imagination checks that the question is
+still visible and unchanged. If a source disappears during review, the
+batch waits with reason `stale_question`. A successful batch records
+which reconsidered questions it used. Keep the `-q` numbered files
+alongside ordinary checkpoints so restarts retain both records.
+Earlier releases did not identify skipped questions, so their checkpoints
+retain their original position. Scoped questions remain eligible for the
+normal previous-check lookup.
+
 Description-only notes retain their existing UTF-8 excerpt behavior.
 Only usable reflections count toward the batch. A read failure stops the
 scan before it can advance past that entry. A final group below the minimum

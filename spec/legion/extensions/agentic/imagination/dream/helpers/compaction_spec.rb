@@ -346,6 +346,147 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Compact
     end
   end
 
+  context 'when the scan passed a question under a smaller limit' do
+    let(:question) { 'Which delivery can establish that the reader recovered?' }
+    let(:rows) { notes(count: 6) }
+
+    def with_limits(**limits, &)
+      Legion::Settings.with_overlay(extensions: { agentic: { imagination: { dream: { compaction: limits } } } }, &)
+    end
+
+    before do
+      rows.first(4).each_with_index { |row, i| row[:content_payload][:question] = "#{question} #{i}" }
+    end
+
+    it 'recovers only the retained questions across fresh clients, failed replies and a second cap change' do
+      with_limits(source_bytes: 24) do
+        expect(run_cycle(rows: rows)).to include(inputs: 2, retained: { question_source_bytes: 4 })
+        expect(run_cycle(rows: rows)).to include(status: :current)
+      end
+      first = Dir.glob(File.join(@directory, 'compact-*.md')).fetch(0)
+      text = File.read(first)
+      expect(text).not_to include(question, 'trace-0')
+      rejected = dream_response(content: 'Partial', reason: :max_tokens)
+      allow(llm).to receive(:chat).and_return(rejected, dream_response(content: 'CHECK | Next group.'), dream_response(content: reply))
+      with_limits(source_bytes: 80, batch_size: 2, max_batches_per_cycle: 1) do
+        expect(run_cycle(rows: rows)).to include(status: :deferred, inputs: 0)
+        expect(run_cycle(rows: rows.reverse)).to include(status: :compacted, inputs: 2)
+        expect(described_class.new(scope: scope).recent.first).to eq('CHECK | Next group.')
+      end
+      expect(run_cycle(rows: rows)).to include(status: :compacted, inputs: 2)
+      expect(run_cycle(rows: rows)).to include(status: :current)
+      expect(llm).to have_received(:chat).exactly(4).times
+      expect(File.read(first)).to eq(text)
+      expect(Dir.glob(File.join(@directory, 'compact-*.md')).size).to eq(3)
+    end
+
+    it 'leaves a lone restored question waiting for a fresh partner without replaying credited sources' do
+      rows.drop(1).each { |row| row[:content_payload].delete(:question) }
+      history = rows.first(3)
+      with_limits(source_bytes: 12) { expect(run_cycle(rows: history)).to include(inputs: 2) }
+      expect(run_cycle(rows: history)).to include(status: :waiting, inputs: 0)
+      expect(run_cycle(rows: rows.first(4))).to include(status: :compacted, inputs: 2)
+      expect(run_cycle(rows: rows.first(4))).to include(status: :current)
+      expect(inputs.map { |turn| turn[:sources] }).to eq([['note 1', 'note 2'], ["#{question} 0\nnote 0", 'note 3']])
+    end
+
+    it 'reopens escaped questions through the paged Memory reader only after the prompt grows' do
+      rows.first(4).each_with_index { |row, i| row[:content_payload][:question] = "#{question} #{i} #{'"' * 80}" }
+      page = Object.new
+      page.define_singleton_method(:dream_agenda_traces) do |since:, **|
+        @history.lazy.select { |row| !since || row[:created_at] >= since }
+      end
+      page.instance_variable_set(:@history, rows)
+      run = -> { described_class.new(scope: scope).run(store: page, traces: []) }
+      current = Legion::Extensions::Agentic::Imagination.settings[:dream][:compaction]
+      limit = Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnhancer.compaction_prompt(
+        sources: [rows.first.dig(:content_payload, :question)], limits: current
+      ).bytesize
+      with_limits(prompt_bytes: limit) do
+        expect(run.call).to include(inputs: 2, retained: { question_prompt_bytes: 4 })
+        expect(run.call).to include(status: :current)
+      end
+      expect(run.call).to include(inputs: 4)
+      expect(run.call).to include(status: :current)
+      expect(inputs.first[:sources]).to eq(['note 4', 'note 5'])
+      expect(inputs.last[:sources]).to eq(rows.first(4).map { |row| row[:content_payload].values_at(:question, :description).join("\n") })
+    end
+
+    it 'rejects replaced, erased and newly private sources from an earlier receipt' do
+      with_limits(source_bytes: 12) { expect(run_cycle(rows: rows)).to include(inputs: 2) }
+      rows[0][:content_payload][:question] = 'A different question?'
+      rows[1][:storage_tier] = :erased
+      rows[2][:domain_tags] << 'owner:unavailable'
+      rows << notes(count: 7).last
+      expect(run_cycle(rows: rows)).to include(inputs: 2)
+      expect(inputs.last[:sources]).to eq(["#{question} 3\nnote 3", 'note 6'])
+      expect(run_cycle(rows: rows)).to include(status: :current)
+    end
+
+    it 'does not credit a resumed question removed during inference' do
+      with_limits(source_bytes: 12) { expect(run_cycle(rows: rows)).to include(inputs: 2) }
+      allow(llm).to receive(:chat) do
+        rows.first[:storage_tier] = :erased
+        dream_response(content: 'CHECK | Obsolete response.')
+      end
+      expect(run_cycle(rows: rows)).to include(status: :waiting, reason: :stale_question, inputs: 0)
+      expect(Dir.glob(File.join(@directory, 'compact-*.md')).size).to eq(1)
+      expect(described_class.new(scope: scope).recent).to eq(reply.lines(chomp: true))
+      allow(llm).to receive(:chat).and_return(dream_response(content: reply))
+      expect(run_cycle(rows: rows)).to include(status: :compacted, inputs: 3)
+    end
+
+    it 'does not substitute a description if screening now rejects the retained question' do
+      with_limits(source_bytes: 12) { expect(run_cycle(rows: rows)).to include(inputs: 2) }
+      screening = stub_const('Legion::Extensions::Agentic::Defense::EpistemicVigilance', Module.new)
+      allow(screening).to receive(:eligible_result?) { |text:, **| !text.include?(question) }
+      expect(run_cycle(rows: rows)).to include(status: :current)
+      expect(llm).to have_received(:chat).once
+      allow(screening).to receive(:eligible_result?).and_return(true)
+      expect(run_cycle(rows: rows)).to include(inputs: 4)
+      expect(inputs.last[:sources]).to all(include(question))
+    end
+
+    it 'shares recovery of legacy questions across verified modes but keeps scoped receipts separate' do
+      other = 'b' * 64
+      journal = Legion::Extensions::Agentic::Imagination::Dream::Helpers::DreamJournal
+      allow(journal).to receive(:history_scopes) { |scope:, **| [scope, other, self.scope].uniq }
+      rows.first(2).each { |row| row[:content_payload][:dream_scope] = scope }
+      with_limits(source_bytes: 12) { expect(run_cycle(rows: rows)).to include(inputs: 2) }
+      expect(described_class.new(scope: other).run(traces: rows)).to include(inputs: 2)
+      expect(inputs.last[:sources]).to eq(["#{question} 2\nnote 2", "#{question} 3\nnote 3"])
+      expect(run_cycle(rows: rows)).to include(inputs: 2)
+      expect(inputs.last[:sources]).to eq(["#{question} 0\nnote 0", "#{question} 1\nnote 1"])
+      expect(run_cycle(rows: rows)).to include(status: :current)
+      expect(described_class.new(scope: other).run(traces: rows)).to include(status: :current)
+    end
+
+    it 'checks the complete store again if a question disappeared after its source snapshot' do
+      with_limits(source_bytes: 12) { expect(run_cycle(rows: rows)).to include(inputs: 2) }
+      current = rows.to_h { |row| [row[:trace_id], row] }
+      store = Object.new
+      store.define_singleton_method(:trace) { |trace_id:| current[trace_id] }
+      allow(llm).to receive(:chat) do
+        current.delete('trace-0')
+        dream_response(content: 'CHECK | Obsolete response.')
+      end
+      expect(described_class.new(scope: scope).run(traces: rows, store: store)).to include(
+        status: :waiting, reason: :stale_question, inputs: 0
+      )
+      expect(described_class.new(scope: scope).recent).to eq(reply.lines(chomp: true))
+    end
+
+    it 'keeps a recovery pending on a failed file write' do
+      with_limits(source_bytes: 12) { expect(run_cycle(rows: rows)).to include(inputs: 2) }
+      failed = described_class.new(scope: scope)
+      allow(failed).to receive(:commit!).and_raise(Errno::ENOSPC)
+      expect { failed.run(traces: rows) }.to raise_error(Errno::ENOSPC)
+      expect(run_cycle(rows: rows)).to include(inputs: 4)
+      expect(run_cycle(rows: rows)).to include(status: :current)
+      expect(inputs.last[:sources]).to eq(inputs[-2][:sources])
+    end
+  end
+
   it 'keeps an intact question when the description alone would prevent its minimum batch' do
     rows = notes(count: 2)
     question = 'Can this operation recover?'

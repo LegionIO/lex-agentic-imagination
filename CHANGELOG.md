@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [0.1.27] - 2026-12-24
+
+### Fixed
+- Reconsider questions passed over by a successful compaction when the source or prompt limit increases. Keep the earlier checkpoint, recheck the original question in Memory and commit it only once. A failed reply, a stale source or an interrupted write cannot claim that question.
+
 ## [0.1.26] - 2026-12-24
 
 ### Fixed

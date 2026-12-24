@@ -9,6 +9,7 @@ require 'legion/extensions/agentic/imagination/settings'
 require 'legion/extensions/agentic/imagination/dream/helpers/dream_journal'
 require 'legion/extensions/agentic/imagination/dream/helpers/evidence'
 require 'legion/extensions/agentic/imagination/dream/helpers/llm_enhancer'
+require 'legion/extensions/agentic/imagination/dream/helpers/retained_questions'
 
 module Legion
   module Extensions
@@ -65,12 +66,19 @@ module Legion
                     return progress.merge(status: :busy)
                   end
 
-                  pending = sources(traces: traces, store: store) { |reason| retain!(progress: progress, reason: reason) }
+                  @questions = Legion::Extensions::Agentic::Imagination::Dream::Helpers::RetainedQuestions.new(
+                    directory: @directory, scopes: @scopes, limits: @limits
+                  )
+                  pending = sources(traces: traces, store: store) do |reason, key, digest|
+                    retain!(progress: progress, reason: reason, key: key, digest: digest)
+                  end
                   return progress.merge(status: :deferred, reason: :shutting_down) if Legion::Settings[:client][:shutting_down]
                   return progress.merge(status: :waiting) if pending.empty? && progress[:retained]
                   return progress.merge(status: :current) if pending.empty?
 
-                  compact_batches!(pending: pending, progress: progress)
+                  compact_batches!(pending: pending, progress: progress) do |batch|
+                    current_questions?(batch: batch, traces: traces, store: store)
+                  end
                 end
               end
 
@@ -89,6 +97,10 @@ module Legion
                   summaries = Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnhancer.compact(
                     sources: batch.map(&:last), limits: @limits, correction: correction
                   ) { |reason| rejection = reason }
+                  unless yield(batch)
+                    log.warn { 'action=compact_history status=waiting reason=stale_question' }
+                    return progress.merge(status: :waiting, reason: :stale_question)
+                  end
                   unless summaries
                     return progress.merge(status: :deferred, reason: :shutting_down) if Legion::Settings[:client][:shutting_down]
 
@@ -105,7 +117,7 @@ module Legion
                   end
 
                   correction = false
-                  commit!(cursor: batch.last.first, count: batch.size, summaries: summaries)
+                  commit!(batch: batch, summaries: summaries)
                   pending.shift(batch.size)
                   progress[:batches] += 1
                   progress[:inputs] += batch.size
@@ -149,18 +161,23 @@ module Legion
               def files(count:, scopes: @scopes)
                 return [] unless File.directory?(@directory)
 
-                pattern = /\Acompact-#{Regexp.union(scopes)}-\d{8}_\d{6}_\d{6}-[a-f0-9]{64}\.md\z/
+                pattern = /\Acompact-#{Regexp.union(scopes)}-\d{8}_\d{6}_\d{6}-[a-f0-9]{64}(?:-q\d+)?\.md\z/
                 entries = Dir.each_child(@directory).lazy.grep(pattern).select { |name| File.lstat(File.join(@directory, name)).file? }
-                entries.max_by(count) { |name| name.split('-', 3).last }
+                entries.max_by(count) do |name|
+                  cursor, _, serial = name.split('-', 3).last.partition('-q')
+                  [cursor.delete_suffix('.md'), serial.to_i]
+                end
               end
 
               def checkpoint(scopes:)
                 latest = files(count: 1, scopes: scopes).first
-                latest.split('-', 3).last.delete_suffix('.md') if latest
+                latest.split('-', 3).last.partition('-q').first.delete_suffix('.md') if latest
               end
 
               def sources(traces:, store:, &)
                 cursor = checkpoint(scopes: [@scope])
+                @frontier = cursor
+                @restored_ids = {}
                 capacity = @limits[:batch_size] * @limits[:max_batches_per_cycle]
                 pending = pending_agenda(traces: traces, store: store, cursor: cursor, capacity: capacity, &)
                 journals = Legion::Extensions::Agentic::Imagination::Dream::Helpers::DreamJournal.pending(
@@ -178,20 +195,40 @@ module Legion
               def pending_agenda(traces:, store:, cursor:, capacity:, &)
                 # Both verified modes see the same unscoped legacy notes. A
                 # cursor from the other mode cannot retire this mode's own work.
+                @windowed = false
                 legacy = @scopes.one? ? cursor : checkpoint(scopes: @scopes)
                 if store.respond_to?(:dream_agenda_traces) # Memory 0.2.8 or later
                   groups = cursor == legacy ? [[cursor, [@scope, nil]]] : [[cursor, [@scope]], [legacy, [nil]]]
                   pages = groups.flat_map do |position, scopes|
-                    since = position && Time.strptime("#{position.partition('-').first} +0000", '%Y%m%d_%H%M%S_%N %z').utc
+                    frontier = position&.partition('-')&.first
+                    since = frontier && utc_time(stamp: frontier)
                     rows = store.dream_agenda_traces(since: since, scopes: scopes)
                     break unless rows
 
+                    earlier = @questions.earlier_times(frontier: frontier) if frontier
+                    rows = question_rows(store: store, stamps: earlier, scopes: scopes).chain(rows) if earlier&.any?
                     ordered_agenda(rows: rows, cursor: position, capacity: capacity, &)
                   end
-                  return candidate_window(rows: pages, capacity: capacity, &) if pages
+                  if pages
+                    @windowed = true
+                    return candidate_window(rows: pages, capacity: capacity, &)
+                  end
                 end
                 candidates = traces.lazy.filter_map { |trace| source(trace: trace, cursor: cursor, legacy: legacy, &) }
                 candidate_window(rows: candidates, capacity: capacity, &)
+              end
+
+              def utc_time(stamp:)
+                Time.strptime("#{stamp} +0000", '%Y%m%d_%H%M%S_%N %z').utc
+              end
+
+              # Read only receipt timestamps. Rewinding the whole stream would
+              # scan every intervening page again if one old trace was erased.
+              def question_rows(store:, stamps:, scopes:)
+                stamps.lazy.flat_map do |stamp|
+                  rows = store.dream_agenda_traces(since: utc_time(stamp: stamp), scopes: scopes)
+                  rows.lazy.take_while { |trace| trace[:created_at].to_time.getutc.strftime('%Y%m%d_%H%M%S_%6N') == stamp }
+                end
               end
 
               def ordered_agenda(rows:, cursor:, capacity:, &)
@@ -226,38 +263,64 @@ module Legion
                 time = trace[:created_at].to_time.getutc.strftime('%Y%m%d_%H%M%S_%6N')
                 key = "#{time}-#{Digest::SHA256.hexdigest(trace[:trace_id].to_s)}"
                 marker = payload.key?(:dream_scope) ? cursor : legacy
-                return if marker && key <= marker
+                resumed = marker && key <= marker
+                digest = @questions.reference(key: key, payload: payload)
+                return if resumed && !@questions.eligible?(key: key, digest: digest)
 
-                agenda_note(payload: payload, key: key, &)
+                @restored_ids[key] = trace[:trace_id] if resumed
+                agenda_note(payload: payload, key: key, digest: digest, resumed: resumed, &)
+              end
+
+              # A fresh read after inference prevents a changed or removed
+              # question from being credited to an earlier retained receipt.
+              def current_questions?(batch:, traces:, store:)
+                remaining = @questions.restored(batch: batch)
+                return true if remaining.empty?
+
+                if @windowed
+                  stamps = remaining.map { |key| key.partition('-').first }.uniq
+                  rows = question_rows(store: store, stamps: stamps, scopes: [@scope, nil])
+                elsif store.respond_to?(:trace)
+                  rows = remaining.filter_map { |key| store.trace(trace_id: @restored_ids.fetch(key)) }
+                end
+                (rows || traces).each do |trace|
+                  current = source(trace: trace, cursor: nil) { next }
+                  next unless current && current[1] && @questions.eligible?(key: current.first, digest: current[2])
+
+                  remaining.delete(current.first)
+                  return true if remaining.empty?
+                end
+                false
               end
 
               # Keep one cursor per proposal. A question can survive without
               # its context, but a clipped question could reverse the check.
-              def agenda_note(payload:, key:)
+              def agenda_note(payload:, key:, digest:, resumed:)
                 question = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.historical_excerpt(
                   text: payload[:question], limit: nil
                 )
                 description = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.historical_excerpt(
                   text: payload[:description], limit: @limits[:source_bytes]
                 )
-                return [key, nil, description] if question.empty? && !description.empty?
+                return [key, nil, description] if question.empty? && !resumed && !description.empty?
                 return if question.empty?
 
                 if @limits[:source_bytes] && question.bytesize > @limits[:source_bytes]
-                  yield :question_source_bytes
+                  yield :question_source_bytes, key, digest
                   return
                 end
                 if @limits[:prompt_bytes] && prompt_size(sources: [question]) > @limits[:prompt_bytes]
-                  yield :question_prompt_bytes
+                  yield :question_prompt_bytes, key, digest
                   return
                 end
 
                 note = [question, description].reject(&:empty?).uniq.join("\n")
                 note = question if @limits[:source_bytes] && note.bytesize > @limits[:source_bytes]
-                [key, question, note]
+                [key, question, digest, note]
               end
 
-              def retain!(progress:, reason:)
+              def retain!(progress:, reason:, key:, digest:)
+                @questions.hold(key: key, digest: digest, reason: reason)
                 counts = progress[:retained] ||= Hash.new(0)
                 counts[reason] += 1
                 return unless counts[reason] == 1
@@ -274,7 +337,9 @@ module Legion
               def limited_batch(pending:, progress:)
                 return pending.first(@limits[:batch_size]) unless @limits[:prompt_bytes]
 
-                fit_minimum!(pending: pending) { |reason| retain!(progress: progress, reason: reason) }
+                fit_minimum!(pending: pending) do |reason, key, digest|
+                  retain!(progress: progress, reason: reason, key: key, digest: digest)
+                end
                 candidates = pending.first(@limits[:batch_size])
                 batch = []
                 candidates.each do |row|
@@ -302,20 +367,25 @@ module Legion
 
                   largest = questions.max_by { |_, question, _| prompt_size(sources: [question]) }
 
-                  yield :question_prompt_bytes
+                  yield :question_prompt_bytes, largest.first, largest[2]
                   pending.delete(largest)
                 end
               end
 
-              def commit!(cursor:, count:, summaries:)
-                path = File.join(@directory, "compact-#{@scope}-#{cursor}.md")
+              def commit!(batch:, summaries:)
+                # A retry can consist entirely of older records. Keep the
+                # forward cursor and publish a new file alongside its predecessor.
+                cursor = [@frontier, batch.last.first].compact.max
+                suffix, records = @questions.changes(batch: batch)
+                path = File.join(@directory, "compact-#{@scope}-#{cursor}#{suffix}.md")
                 Tempfile.create('summary', @directory) do |file|
-                  file.puts '# Dream compaction', '', "Derived from #{count} previous dream notes.", ''
+                  file.puts '# Dream compaction', *records, '', "Derived from #{batch.size} previous dream notes.", ''
                   summaries.each { |line| file.puts "- #{line}" }
                   file.close
                   File.rename(file.path, path)
                 end
-                log.info { "action=compact_batch status=committed inputs=#{count} summaries=#{summaries.size}" }
+                @frontier = cursor
+                log.info { "action=compact_batch status=committed inputs=#{batch.size} summaries=#{summaries.size}" }
               end
             end
           end
