@@ -116,6 +116,50 @@ module Legion
                 raise
               end
 
+              # Use the dispatch projection to reserve whole technical records.
+              # A held receipt must stay eligible when the next page has room.
+              def admitted_growth(data:, items:, recoveries:, queued:, technical:, limit:, **)
+                policy = Legion::Extensions::Agentic::Imagination.settings[:dream]
+                budget = policy[:context][:prompt_bytes]
+                return [items, recoveries] unless policy[:journal_enabled] && budget && data[:journal_scope] && !data[:workflow_reviews]
+
+                measured, other = items.partition { |row| row.dig(:content, :evidence) }
+                return [items, recoveries] if (measured.empty? && recoveries.empty?) || !available?
+
+                approved, closed = fitting_measurements(data: data, items: measured, recoveries: recoveries, queued: queued, budget: budget, limit: limit)
+                raise ArgumentError, 'dream.context.prompt_bytes cannot fit a measured technical record' if technical && approved.empty? && closed.empty?
+
+                log.debug do
+                  "action=admit_growth findings=#{approved.size}/#{measured.size} recoveries=#{closed.size}/#{recoveries.size} budget_bytes=#{budget}"
+                end
+                [approved + other, closed]
+              end
+
+              def fitting_measurements(data:, items:, recoveries:, queued:, budget:, limit:)
+                prior = queued.select { |row| row[:type] == :architectural_gap && row.dig(:content, :evidence) }
+                records = prior + items.sort_by { |row| -row.fetch(:weight) }
+                preview = data.merge(agenda_snapshot: records, verified_outcomes: recoveries.map { |row| row.fetch(:description) })
+                groups = current_evidence(data: preview)
+                capacities = { proposed_checks: prior.size + limit, verified_outcomes: limit }
+                packed = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.pack(groups: groups, budget: budget, capacities: capacities) || {}
+                approved = admitted_rows(rows: records, offered: groups[:proposed_checks], retained: packed[:proposed_checks], skip: prior.size)
+                closed = admitted_rows(rows: recoveries, offered: groups[:verified_outcomes], retained: packed[:verified_outcomes])
+                [approved, closed]
+              end
+              private_class_method :fitting_measurements
+
+              def admitted_rows(rows:, offered:, retained:, skip: 0)
+                remaining = Array(retained).tally
+                rows.each_with_index.filter_map do |row, index|
+                  visible = offered.fetch(index)
+                  next unless remaining.fetch(visible, 0).positive?
+
+                  remaining[visible] -= 1
+                  row if index >= skip
+                end
+              end
+              private_class_method :admitted_rows
+
               # Generate a narrative summary of the dream cycle for the journal.
               # Returns a markdown string.
               def narrate_journal(results:, phase_data:, **)
@@ -442,7 +486,9 @@ module Legion
                 )
                 packed = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.pack(groups: groups, budget: policy[:prompt_bytes])
                 raise ArgumentError, 'dream.context.prompt_bytes cannot fit the request' unless packed
-                raise ArgumentError, 'dream.context.prompt_bytes cannot fit selected workflow reviews' if packed[:workflow_reviews] != data[:workflow_reviews]
+                unless Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.measurements_fit?(groups: groups, packed: packed)
+                  raise ArgumentError, 'dream.context.prompt_bytes cannot fit the selected technical records'
+                end
 
                 payload = json_dump(packed)
                 log.debug do

@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.1.32] - 2026-12-24
+
+### Fixed
+- Keep an existing recovery acknowledgment across upgrades. Mark new workflow reviews so a genuinely later, independently verified result can update a pending grade once.
+- Reserve complete technical findings and recoveries within the configured prompt budget. Hold omitted receipts for later review and surface a budget error before an empty technical request can reach a model.
+
 ## [0.1.31] - 2026-12-24
 
 ### Fixed

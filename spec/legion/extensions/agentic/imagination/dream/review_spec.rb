@@ -518,6 +518,121 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Client, :isolate
       end
     end
 
+    context 'with a limited technical review budget' do
+      def review_policy(bytes:, **options, &)
+        policy = { context: { prompt_bytes: bytes }, compaction: { enabled: false } }.merge(options)
+        Legion::Settings.with_overlay({ extensions: { agentic: { imagination: { dream: policy } } } }, &)
+      end
+
+      def second_finding
+        signal = finding[:content][:evidence].merge(function: 'restore', evidence_ids: ['new receipt'])
+        content = finding[:content].merge(gap_name: 'Examples::Jobs#restore', description: 'The restore failed.', evidence: signal)
+        finding.merge(weight: 0.8, content: content)
+      end
+
+      def offer_findings(items:, recoveries: [])
+        allow(Legion::Extensions::MindGrowth::Runners::DreamIdeation)
+          .to receive(:dream_agenda_items).and_return(success: true, items: items, recoveries: recoveries)
+      end
+
+      it 'refuses an empty technical prompt and preserves the receipt for a larger budget' do
+        reply('The index still needs a measured retry.')
+        review_policy(bytes: 2) do
+          expect { client.execute_dream_cycle }.to raise_error(ArgumentError, /prompt_bytes/)
+          expect(requests).to be_empty
+          expect(store.count).to eq(0)
+          expect(Dir.glob(File.join(directory, 'dream-*.md'))).to be_empty
+        end
+        expect(client.execute_dream_cycle[:status]).to eq(:completed)
+        expect(requests.first.dig(:input, :proposed_checks, 0, :proposal, :evidence, :function)).to eq('verify')
+      end
+
+      it 'handles a fresh observation without crediting the report that did not fit' do
+        observe(text: first)
+        reply(joint, 'An earlier delivery still needs an independent check.')
+        review_policy(bytes: 200) do
+          expect(client.execute_dream_cycle[:status]).to eq(:completed)
+          expect(requests.fetch(0)[:input].keys).to eq([:evidence])
+          written = store.all_traces.select { |row| row[:trace_type] == :semantic }
+          expect(written.map { |row| row.dig(:content_payload, :dream_agenda) }).not_to include(:architectural_gap)
+        end
+        expect(client.execute_dream_cycle[:status]).to eq(:completed)
+        expect(requests.last.dig(:input, :proposed_checks, 0, :proposal, :evidence, :function)).to eq('verify')
+        expect(requests.last[:input]).to include(previous_narrations: [reflection])
+      end
+
+      it 'consumes only the findings shown to a combined agenda and journal request' do
+        observe(text: first)
+        offer_findings(items: [finding, second_finding])
+        reply(joint, 'The restore needs a separate retry.')
+        review_policy(bytes: 4096, agenda_max_items: 3, growth_reserve: 1) do
+          expect(client.execute_dream_cycle.dig(:phases, :consolidation_commit)).to include(traces_written: 2)
+          expect(client.execute_dream_cycle.dig(:phases, :consolidation_commit)).to include(traces_written: 1)
+          expect(client.execute_dream_cycle[:phases]).to have_key(:compaction)
+        end
+        inputs = requests.map { |row| row.dig(:input, :proposed_checks).map { |item| item.dig(:proposal, :evidence, :function) } }
+        expect(inputs).to eq([['verify'], ['restore']])
+      end
+
+      it 'keeps the admitted measurement with the observation through the split journal call' do
+        observe(text: first)
+        reply(agenda, reflection)
+        report = finding[:content].merge(evidence: finding[:content][:evidence].except(:evidence_ids))
+        expected = { evidence: [{ kind: :episodic, evidence: first }], proposed_checks: [{ type: :architectural_gap, proposal: report }] }
+        exact = Legion::JSON.dump(expected).bytesize
+        review_policy(bytes: exact, combine_agenda_and_journal: false) do
+          expect(client.execute_dream_cycle[:status]).to eq(:completed)
+        end
+        expect(requests.map { |row| row[:operation] }).to eq(%i[synthesize_agenda narrate_journal])
+        requests.each do |row|
+          expect(row[:input]).to eq(Legion::JSON.load(Legion::JSON.dump(expected)))
+          expect(row[:message].lines.last.strip.bytesize).to eq(exact)
+        end
+      end
+
+      it 'keeps a split review pending when the cap drops after preparing the agenda' do
+        observe(text: first)
+        reply(agenda)
+        enhancer = Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnhancer
+        allow(enhancer).to receive(:narrate_journal).and_wrap_original do |original, **args|
+          review_policy(bytes: 200) { original.call(**args) }
+        end
+        review_policy(bytes: 4096, combine_agenda_and_journal: false) do
+          expect { client.execute_dream_cycle }.to raise_error(ArgumentError, /prompt_bytes/)
+        end
+        expect(requests.map { |row| row[:operation] }).to eq([:synthesize_agenda])
+        expect(store.count).to eq(1)
+        expect(Dir.glob(File.join(directory, 'dream-*.md'))).to be_empty
+      end
+
+      it 'selects a smaller complete finding behind a larger one and resumes the larger one when it fits' do
+        finding[:content][:question] = 'Which attempted delivery failed? ' * 200
+        offer_findings(items: [finding, second_finding.merge(content: second_finding[:content].merge(question: 'Can the restore succeed?'))])
+        reply('A different operation requires inspection.', 'I can see the full delivery question now.')
+        review_policy(bytes: 1024, agenda_max_items: 1) do
+          expect(client.execute_dream_cycle[:status]).to eq(:completed)
+          expect(requests.first.dig(:input, :proposed_checks, 0, :proposal, :evidence, :function)).to eq('restore')
+        end
+        expect(client.execute_dream_cycle[:status]).to eq(:completed)
+        expect(requests.last.dig(:input, :proposed_checks, 0, :proposal, :question)).to eq(finding[:content][:question])
+        expect(store.count).to eq(2)
+      end
+
+      it 'credits one receipt per visible row when two independent recoveries share the same wording' do
+        text = 'Another delivery completed successfully.'
+        recoveries = %w[alpha beta].map { |key| { description: text, recovery_id: Digest::SHA256.hexdigest(key) } }
+        offer_findings(items: [], recoveries: recoveries)
+        reply('A delivery completed.', 'A second delivery completed.')
+        review_policy(bytes: Legion::JSON.dump({ verified_outcomes: [text] }).bytesize) do
+          expect(client.execute_dream_cycle[:status]).to eq(:completed)
+          expect(client.execute_dream_cycle[:status]).to eq(:completed)
+          expect(client.execute_dream_cycle[:phases]).to have_key(:compaction)
+        end
+        expect(requests.map { |request| request.fetch(:input) }).to eq([{ verified_outcomes: [text] }] * 2)
+        expect(store.count).to eq(0)
+      end
+    end
+
     context 'with an independently tracked workflow forecast' do
       let(:measurement) do
         { runner_class: 'Examples::Jobs', function: 'report', failures: 2, task_ids: [4, 9], relationship_id: 3,
@@ -593,6 +708,35 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Client, :isolate
         recovery.delete(:observed_outcome)
         expect(client.execute_dream_cycle[:phases]).to have_key(:compaction)
         expect(requests.size).to eq(2)
+        expect(store.count).to eq(0)
+      end
+
+      it 'respects a legacy recovery signature after the original journal leaves the recent window' do
+        report_recovery
+        recovery.merge!(challenge_outcome: 'incorrect', observed_outcome: 'success')
+        journal = Legion::Extensions::Agentic::Imagination::Dream::Helpers::DreamJournal
+        scope = journal.scope(partition: store.partition_id)
+        journal.write_entry(results: {}, phase_data: { journal_scope: scope, signatures: [recovery[:recovery_id]],
+                                                      journal_narrative: 'A delivery completed on this route.' })
+        unrelated_review
+        expect(llm).not_to receive(:chat)
+        expect(client.execute_dream_cycle[:phases]).to have_key(:compaction)
+        expect(Dir.glob(File.join(directory, 'dream-*.md')).size).to eq(2)
+      end
+
+      it 'retains the original receipt and checks the complete comparison before accepting a correction' do
+        report_recovery
+        reply(repeat, compare, repeat)
+        expect(client.execute_dream_cycle[:status]).to eq(:completed)
+        expect(latest_entry).to include(recovery[:recovery_id])
+        recovery.merge!(challenge_outcome: 'incorrect', observed_outcome: 'success')
+        expect(client.execute_dream_cycle[:status]).to eq(:completed)
+        recovery.merge!(challenge_outcome: 'correct', observed_outcome: 'failed')
+        expect(client.execute_dream_cycle[:status]).to eq(:completed)
+        expect(latest_entry).to include('independently graded attempt failed', 'A later delivery completed')
+        recovery.merge!(challenge_outcome: 'incorrect', observed_outcome: 'success')
+        expect(client.execute_dream_cycle[:phases]).to have_key(:compaction)
+        expect(requests.length).to eq(3)
         expect(store.count).to eq(0)
       end
 

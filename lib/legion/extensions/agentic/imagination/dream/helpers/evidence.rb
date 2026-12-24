@@ -122,16 +122,30 @@ module Legion
                   Digest::SHA256.hexdigest(json_dump({ architectural_gap: measured }))
                 end
 
-                # A recovery and the independent result used to grade a
-                # forecast can become available on different ticks. Preserve
-                # the recovery checkpoint when the stronger evidence arrives.
+                # A bare recovery receipt has already been acknowledged. New
+                # workflow reviews also record that their comparison was checked.
+                # This makes a later verified grade distinguishable from an
+                # upgrade that merely re-reads the same receipt.
                 def recovery_receipts(row:, recording:, **)
                   receipt = row.fetch(:recovery_id)
-                  return [receipt] unless row[:challenge_id] && row[:challenge_outcome] && row[:predicted_outcome] && row[:observed_outcome]
+                  return [receipt] unless row[:recovery_task_id]
+
+                  linked = Digest::SHA256.hexdigest(json_dump({ workflow_review: receipt }))
+                  unless row[:challenge_id] && row[:challenge_outcome] && row[:predicted_outcome] && row[:observed_outcome]
+                    return recording ? [receipt, linked] : [receipt]
+                  end
 
                   pair = row.slice(:recovery_id, :predicted_outcome, :observed_outcome, :challenge_outcome)
                   grade = Digest::SHA256.hexdigest(json_dump({ delivery_forecast: pair }))
-                  recording ? [receipt, grade] : [grade]
+                  [receipt, linked, grade]
+                end
+
+                def reviewed_recovery?(row:, reviewed:, **)
+                  receipt, linked, grade = recovery_receipts(row: row, recording: false)
+                  return false unless reviewed.include?(receipt)
+                  return true unless grade && reviewed.include?(linked)
+
+                  reviewed.include?(grade)
                 end
 
                 # A comparison covers its underlying history. Only a plain
@@ -165,8 +179,8 @@ module Legion
 
                 # Selection shares space with recent history. Both requests keep
                 # those observations and cues ahead of any later phase outputs.
-                def pack(groups:, budget:, lock_evidence: true, ranked: false, **)
-                  return groups.reject { |_key, rows| rows.empty? } if budget.nil?
+                def pack(groups:, budget:, lock_evidence: true, ranked: false, capacities: {}, **)
+                  return whole_groups(groups: groups, capacities: capacities) if budget.nil?
                   return if budget < 2
 
                   remaining = budget - 2 # outer braces
@@ -175,7 +189,7 @@ module Legion
                   # compact JSON. Some adapters also add layout at each depth.
                   measured = {} if json_dump([0]).bytesize > 3
                   packing_order(groups: groups, lock_evidence: lock_evidence).each do |batch|
-                    each_candidate(groups: batch) do |key, row|
+                    each_candidate(groups: batch, packed: packed, capacities: capacities) do |key, row|
                       size = key == :evidence && block_given? ? yield(row) : json_dump(row).bytesize
                       size += group_bytes(key: key) unless packed.key?(key)
                       size += 1 unless packed.empty? # comma between groups or array items
@@ -194,6 +208,16 @@ module Legion
                   end
                   packed[:previous_narrations]&.reverse!
                   packed
+                end
+
+                # Settings can change between the agenda and journal calls.
+                # Earlier admissions must still fit before a receipt is spent.
+                def measurements_fit?(groups:, packed:, **)
+                  return false unless groups[:workflow_reviews] == packed[:workflow_reviews]
+                  return false unless Array(groups[:verified_outcomes]) == Array(packed[:verified_outcomes])
+
+                  proposed = Array(groups[:proposed_checks]).select { |row| measured_check?(row: row) }
+                  proposed == Array(packed[:proposed_checks]).select { |row| measured_check?(row: row) }
                 end
 
                 def validate!(config:, **)
@@ -366,12 +390,34 @@ module Legion
                 def packing_order(groups:, lock_evidence:)
                   return [groups] unless lock_evidence
 
-                  [groups.slice(:evidence, :partner_context, :workflow_reviews), groups.except(:evidence, :partner_context, :workflow_reviews)]
+                  primary = groups.slice(:evidence, :partner_context, :workflow_reviews)
+                  rest = groups.except(:evidence, :partner_context, :workflow_reviews)
+                  return [primary, rest] unless rest.key?(:verified_outcomes)
+
+                  reports, suggestions = Array(rest[:proposed_checks]).partition { |row| measured_check?(row: row) }
+                  current = { verified_outcomes: rest.delete(:verified_outcomes), proposed_checks: reports }
+                  rest[:proposed_checks] = suggestions
+                  [primary, current, rest]
                 end
 
-                def each_candidate(groups:)
+                def measured_check?(row:)
+                  row[:type] == :architectural_gap && row.dig(:proposal, :evidence)
+                end
+
+                def whole_groups(groups:, capacities:)
+                  groups.each_with_object({}) do |(key, rows), selected|
+                    offered = capacities.key?(key) ? rows.first(capacities[key]) : rows
+                    selected[key] = offered unless offered.empty?
+                  end
+                end
+
+                def each_candidate(groups:, packed:, capacities:)
                   groups.values.map(&:size).max.to_i.times do |index|
                     groups.each do |key, rows|
+                      # Count accepted rows. A large candidate must not use a
+                      # slot or hide a smaller record later in the same group.
+                      next if capacities.key?(key) && Array(packed[key]).size >= capacities[key]
+
                       row = rows[key == :previous_narrations ? -index - 1 : index]
                       yield(key, row) if row
                     end

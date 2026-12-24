@@ -60,6 +60,18 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidenc
     expect(view).to include(outcomes: ['The export test failed.'], hypotheses: ['Inspect the sample.', 'The issue reports a blank export.'])
   end
 
+  it 'stops sizing a full group after accepting whole rows and ignores oversized predecessors' do
+    groups = { evidence: %w[large first unused] }
+    visited = []
+    selected = described_class.pack(groups: groups, budget: 100, capacities: { evidence: 1 }) do |row|
+      visited << row
+      row == 'large' ? 101 : Legion::JSON.dump(row).bytesize
+    end
+    expect(selected).to eq(evidence: ['first'])
+    expect(visited).to eq(%w[large first])
+    expect(described_class.pack(groups: groups, budget: nil, capacities: { evidence: 1 })).to eq(evidence: ['large'])
+  end
+
   it 'honors the custom size of every evidence row with compact and indented JSON' do
     groups = { evidence: %w[expensive allowed], partner_context: ['A cue'] }
     [false, true].each do |indented|

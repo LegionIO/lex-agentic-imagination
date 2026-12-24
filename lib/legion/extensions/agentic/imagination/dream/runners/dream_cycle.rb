@@ -304,7 +304,7 @@ module Legion
                   return { agenda_items: queued }
                 end
 
-                gaps = data.fetch(:growth_items) { review_growth!(limit: remaining, data: data) }
+                gaps = data.fetch(:growth_items) { review_growth!(limit: remaining, data: data, queued: dreams.agenda) }
                 slots = proposal_capacity(data: data, gaps: gaps, remaining: remaining, reserve: config[:growth_reserve])
                 retained = dreams.agenda + gaps.first(remaining - slots)
                 items, synthesized = propose_checks(data: data, retained: retained, limit: slots)
@@ -315,7 +315,9 @@ module Legion
                 end
 
                 items = items.first(slots)
-                gaps = gaps.first(remaining - items.size)
+                # A combined reply has already seen only the reserved checks.
+                # A separate journal can still review unused agenda positions.
+                gaps = gaps.first(remaining - (data[:combined_narrative] ? slots : items.size))
                 gaps.each do |item|
                   data[:signatures]&.concat(
                     Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.growth_receipts(content: item.fetch(:content), recording: true)
@@ -746,7 +748,7 @@ module Legion
                 [Legion::Extensions::Agentic::Imagination::Dream::Helpers::Agenda.build_from_phases(**inputs), false]
               end
 
-              def review_growth!(limit:, data:, technical: false, **)
+              def review_growth!(limit:, data:, technical: false, queued: [], **)
                 return [] unless limit.positive? && defined?(Legion::Extensions::MindGrowth::Runners::DreamIdeation)
 
                 result = Legion::Extensions::MindGrowth::Runners::DreamIdeation.dream_agenda_items
@@ -763,8 +765,7 @@ module Legion
 
                 reviewed = reviewed_growth(result: result, data: data)
                 recoveries = result.fetch(:recoveries, []).reject do |row|
-                  keys = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.recovery_receipts(row: row, recording: false)
-                  keys.any? { |key| reviewed.include?(key) }
+                  Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.reviewed_recovery?(row: row, reviewed: reviewed)
                 end
                 items = result.fetch(:items).reject do |item|
                   receipts = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.growth_receipts(content: item.fetch(:content), recording: false)
@@ -776,6 +777,9 @@ module Legion
                   Legion::Extensions::Agentic::Imagination.settings[:dream][:journal_enabled] &&
                     Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnhancer.available?
                 end
+                items, recoveries = Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnhancer.admitted_growth(
+                  data: data, items: items, recoveries: recoveries, queued: queued, technical: technical, limit: limit
+                )
                 record_recoveries!(data: data, recoveries: recoveries.first(limit))
                 items.max_by(limit) { |item| [item.dig(:content, :evidence) ? 1 : 0, item.fetch(:weight)] }
               end
@@ -798,9 +802,11 @@ module Legion
                 reviewed = data[:reviewed_signatures] || Set.new
                 return reviewed unless data[:history_scopes]
 
-                receipts = result.fetch(:recoveries, []).flat_map do |row|
-                  Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.recovery_receipts(row: row, recording: false)
-                end.to_set
+                receipts = result.fetch(:recoveries, []).each_with_object(Set.new) do |row, keys|
+                  next if Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.reviewed_recovery?(row: row, reviewed: reviewed)
+
+                  keys.merge(Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.recovery_receipts(row: row, recording: false))
+                end
                 result.fetch(:items).each do |item|
                   next unless item.dig(:content, :evidence)
 

@@ -5,7 +5,7 @@ Domain consolidation gem for imagination, creativity, and offline simulation. Bu
 ## Overview
 
 **Gem**: `lex-agentic-imagination`
-**Version**: 0.1.31
+**Version**: 0.1.32
 **Namespace**: `Legion::Extensions::Agentic::Imagination`
 
 Imagination disables remote invocation and MCP tool discovery at the extension
@@ -132,10 +132,26 @@ the receipts. A selected check for an open delivery is also saved in its
 agenda trace. A recovery adds context without creating a new task.
 
 An invalid selection or a rejected review leaves the evidence pending.
-The next eligible cycle can retry it. A grade that gains an independently
-observed result can update an earlier recovery once. The public review
-does not change personal memory, make a new tool call or schedule a retry
-of the operation it describes.
+The next eligible cycle can retry it. New workflow journal entries keep
+the original recovery signature and mark that the comparison was tracked.
+When the independent result arrives later, the same receipt can gain one
+review of the completed comparison. An old signature alone contains no
+information about when grading finished. It stays acknowledged on upgrade.
+Public reviews have no permission to change personal memory, call tools
+or retry the operation they describe.
+
+### Technical findings and prompt limits
+
+Fresh observations and work cues go first. Imagination reserves space
+for whole measured findings and recoveries before fitting earlier notes.
+A combined agenda and journal request covers only the reports it receives.
+Other findings stay eligible, even when the model returns fewer suggestions
+than requested.
+
+When a technical review cannot fit a single record within
+`context.prompt_bytes`, the runner raises an argument error before inference.
+The next cycle can admit the pending evidence after the budget increases.
+An oversized report does not block smaller findings that fit.
 
 ### Journal and recovery
 
