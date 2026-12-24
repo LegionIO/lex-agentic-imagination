@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [0.1.26] - 2026-12-24
+
+### Fixed
+- Report handled Aurora and Origami errors through the native exception helper. Reject invalid Aurora events consistently with debug logging on or off. Allow engine programming errors to reach the caller.
+
 ## [0.1.25] - 2026-12-24
 
 ### Fixed
