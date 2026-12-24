@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging/helper'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,6 +9,7 @@ module Legion
         module Imagery
           module Runners
             module Imagination
+              include Legion::Logging::Helper
               include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers, false) &&
                                                           Legion::Extensions::Helpers.const_defined?(:Lex, false)
 
@@ -34,8 +37,10 @@ module Legion
 
                 simulation_store.store(simulation)
 
-                log.debug("[imagination] simulated #{scenarios.size} scenarios, " \
-                          "recommended=#{recommendation&.action || 'none'}")
+                log.debug do
+                  "[imagination] simulated #{scenarios.size} scenarios, " \
+                    "recommended=#{recommendation&.action || 'none'}"
+                end
 
                 simulation
               end
@@ -46,8 +51,10 @@ module Legion
                 chain = build_consequence_chain(scenario, actual_depth)
                 scenario.evaluate
 
-                log.debug("[imagination] what_if: action=#{action} depth=#{actual_depth} " \
-                          "ev=#{scenario.expected_value.round(2)}")
+                log.debug do
+                  "[imagination] what_if: action=#{action} depth=#{actual_depth} " \
+                    "ev=#{scenario.expected_value.round(2)}"
+                end
 
                 {
                   scenario:          scenario.to_h,
@@ -66,7 +73,7 @@ module Legion
                 winner = scenario_a.evaluation[:composite] >= scenario_b.evaluation[:composite] ? :a : :b
                 margin = (scenario_a.evaluation[:composite] - scenario_b.evaluation[:composite]).abs
 
-                log.debug("[imagination] compare: #{action_a} vs #{action_b} -> winner=#{winner} margin=#{margin.round(3)}")
+                log.debug { "[imagination] compare: #{action_a} vs #{action_b} -> winner=#{winner} margin=#{margin.round(3)}" }
 
                 {
                   scenario_a: scenario_a.to_h,
@@ -80,6 +87,7 @@ module Legion
               def record_actual_outcome(simulation_id:, actual_outcome: {}, **)
                 result = simulation_store.accuracy_check(simulation_id, actual_outcome: actual_outcome)
                 if result.nil?
+                  log.debug { 'action=record_actual_outcome status=skipped reason=not_found' }
                   { error: :not_found }
                 else
                   log.info("[imagination] outcome recorded: simulation=#{simulation_id} accurate=#{result}")
@@ -88,6 +96,7 @@ module Legion
               end
 
               def imagination_stats(**)
+                log.debug { "action=imagination_stats simulations=#{simulation_store.size}" }
                 {
                   total_simulations: simulation_store.size,
                   accuracy:          simulation_store.simulation_accuracy,

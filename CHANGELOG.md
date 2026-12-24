@@ -2,6 +2,114 @@
 
 ## [Unreleased]
 
+## [0.1.33] - 2026-12-24
+
+### Fixed
+- Carry the selected workflow check through Language and Self reflection. Keep the question attached to its original finding and allow a recovery to supply the check without creating another agenda item.
+
+## [0.1.32] - 2026-12-24
+
+### Fixed
+- Keep an existing recovery acknowledgment across upgrades. Mark new workflow reviews so a genuinely later, independently verified result can update a pending grade once.
+- Reserve complete technical findings and recoveries within the configured prompt budget. Hold omitted receipts for later review and surface a budget error before an empty technical request can reach a model.
+
+## [0.1.31] - 2026-12-24
+
+### Fixed
+- Keep workflow predictions, measured results, forecast accuracy and later completions distinct in public dreams. Record unknowns explicitly and use the model to choose a future check from the available evidence.
+- Preserve pending checks across rejected replies, restarts and prompt limits. Admit a newly verified result for an earlier recovery once. Treat unverified issue reports as hypotheses.
+
+## [0.1.30] - 2026-12-24
+
+### Fixed
+- Measure the selected dream payload with the active JSON serializer when it adds indentation. Keep complete observations within the byte limit and resume omitted evidence on the next page. Preserve existing journal keys and the caller's row budget.
+
+## [0.1.29] - 2026-12-24
+
+### Fixed
+- Recheck each agenda note and journal reflection after inference. A changed, erased, reassigned or newly withheld source leaves its batch pending. Reinforcing an unchanged note still allows the summary to commit.
+- When a reply exceeds the configured summary count, spend the existing correction attempt on a smaller chronological group when possible. Only accepted inputs advance the checkpoint.
+
+## [0.1.28] - 2026-12-24
+
+### Fixed
+- Keep an accepted repository comparison from triggering a second, generic question when a supporting source loses eligibility. Preserve the first comparison after a generic review, new comparison evidence and genuine changes to the original history.
+
+## [0.1.27] - 2026-12-24
+
+### Fixed
+- Reconsider questions passed over by a successful compaction when the source or prompt limit increases. Keep the earlier checkpoint, recheck the original question in Memory and commit it only once. A failed reply, a stale source or an interrupted write cannot claim that question.
+
+## [0.1.26] - 2026-12-24
+
+### Fixed
+- Report handled Aurora and Origami errors through the native exception helper. Reject invalid Aurora events consistently with debug logging on or off. Allow engine programming errors to reach the caller.
+
+## [0.1.25] - 2026-12-24
+
+### Fixed
+- Read the six remaining local timer intervals from Legion Settings. Preserve all nine existing cadences and reject nonpositive or nonfinite values before scheduling a timer.
+
+## [0.1.24] - 2026-12-24
+
+### Fixed
+- Keep accepted checks when Language rejects a completed reflection. Rebuild only the reflection from screened evidence and prior narration. Exclude rejected model proposals before they reach Memory.
+- Let a rejected, completed summary use a remaining compaction slot to rewrite the same notes. Report format, count, byte or screening failures without moving the checkpoint. Set `dream.recover_rejected_reply` to `false` to disable both recovery paths.
+
+## [0.1.23] - 2026-12-23
+
+### Fixed
+- Give the complete question priority in each journal entry. Bound each agenda item's display with `dream.journal_item_bytes` (16,384 by default).
+- Carry a screened question and its observation into compaction as one note. If only the question fits, keep it intact. Report questions retained in Memory because of input limits and allow later notes to progress.
+
+## [0.1.22] - 2026-12-23
+
+### Fixed
+- Finish reviewing a backlog that spans more cycles than the prompt history. Check earlier journal headers for matching observations, work cues and measured outcomes. A later occurrence of the same text stays eligible after the selection window.
+- Resume unscoped legacy note compaction when the same verified process identity switches between agent and infra modes. Keep each mode's own agenda and journal checkpoints independent.
+
+## [0.1.21] - 2026-12-23
+
+### Fixed
+- Report idle, overlapping and stale dream jobs as `task.skipped` and interrupted jobs as `task.cancelled`. Neither teaches the observer a false success or failure. Standalone clients keep their original results.
+- Preserve completed compaction batches and measured reviews as real work. A failed provider, an invalid response or a write error remains visible to the job engine.
+
+## [0.1.20] - 2026-12-23
+
+### Fixed
+- Give Self and Language the current observations, outcomes and proposed checks. Save the reflection and narration phases in the dream journal. Reject unusable prepared prose before committing evidence or Memory changes.
+- Keep earlier proposals separate from fresh evidence across restarts. Only scoped proposal text can guide a later agenda. A repeated narration contributes a notice and advances the current evidence without recycling the repeated text.
+- Limit each cycle to distinct public contradiction pairs. Stop after the configured count and recheck the shutdown state before applying a model verdict.
+- Use independent atomic admission for the scheduled runner and each standalone client. A second invocation can defer immediately while the first is waiting for inference.
+- Keep runner mixins compatible with hosts that do not call the standalone client constructor. Respect the existing Defense policy for historical generated text while retaining evidence checkpoints.
+- Skip the identity check without a measured baseline and current observations. A scheduled public dream no longer appends a synthetic neutral sample to the partner's entropy history.
+
+### Changed
+- Request a combined agenda and reflection by default. A completed agenda without a reflection still uses the separate journal request. The normal Legion LLM helper continues to select the route.
+- Reserve space for new measured Mind Growth findings and review changed technical evidence before compacting old work. A proposal cannot count as a successful check.
+- Review the first verified recovery of a failed operation once, without creating another task. An empty store with no technical findings produces no model calls or journal file.
+- Use Memory 0.2.8's rotating local view when available. Commit the selected sources with the window, keep the cursor on failed attempts and compact agenda history chronologically across page boundaries.
+- Include the oldest eligible observation in each rotating page and resume at the first omitted observation. A short history or tightly packed prompt cannot permanently displace the rest of a page.
+
+## [0.1.19] - 2026-12-22
+
+### Fixed
+- Prefer a connected start from the current dream evidence so an isolated, higher-intensity observation cannot starve the association walk. Skip restricted paths and recheck links before promoting an association to Apollo.
+
+### Added
+- Emit one native `log.unknown` marker immediately before each contradiction, agenda, journal or compaction chat. Include the operation, input and system byte counts, and relevant trace IDs or context counts. Skipped operations emit no marker.
+- Trace actor selection and direct runner results with lazy debug logging. Dream selection reports the candidate pool, admitted categories and prior cycle offsets.
+- Record model input and response sizes, phase and model durations, agenda decisions, journal writes and compaction progress. Report failed or deferred work without advancing its checkpoint.
+
+## [0.1.18] - 2026-12-22
+
+### Fixed
+- Disable MCP tool discovery by default on the Imagination extension. Hosts that inherit the parent policy apply it to nested runners while keeping scheduled jobs and local clients available.
+- Read compacted questions, checks and conflicts with any spacing around the first pipe. Preserve existing files and apply the summary byte limit before and after formatting new lines.
+- Count distinct summaries in each batch and in the recent context shared by the agenda and journal. Repeated lines leave room for other checks.
+- Keep distinct prior reflections in chronological order. Record an exact repeat as a journal notice while retaining the new evidence and its signatures. Exclude the notice from later prompts and compaction.
+- Accept model text only from completed assistant turns without tool calls. Defer incomplete agendas, journal entries and compaction batches so a partial reply cannot advance the checkpoint.
+
 ## [0.1.17] - 2026-12-21
 
 ### Fixed

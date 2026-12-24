@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'legion/logging/helper'
 require 'legion/extensions/agentic/imagination/settings'
 require 'legion/extensions/agentic/imagination/mental_simulation/helpers/simulation'
 
@@ -10,6 +11,8 @@ module Legion
         module MentalSimulation
           module Helpers
             class SimulationEngine
+              include Legion::Logging::Helper
+
               def initialize(**)
                 @simulations = {}
                 @history     = []
@@ -58,6 +61,7 @@ module Legion
 
                 sim.run!
                 archive_simulation(sim)
+                log.debug { "action=archive_simulation state=#{sim.state} steps=#{sim.step_count} history=#{@history.size}" }
 
                 {
                   simulation_id:      sim.id,
@@ -134,7 +138,9 @@ module Legion
               end
 
               def prune_simulations(**)
-                @capacity_lock.synchronize { prune_oldest_terminal! }
+                removed = @capacity_lock.synchronize { prune_oldest_terminal! }
+                log.debug { "action=prune_simulations removed=#{removed} remaining=#{@simulations.size}" }
+                removed
               end
 
               private

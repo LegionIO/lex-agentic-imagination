@@ -13,9 +13,17 @@ module Legion
               generate_task true
               check_subtask false
 
-              def time(**) = Legion::Extensions::Agentic::Imagination.settings[:dream][:cycle_interval]
+              def time(**)
+                seconds = Legion::Extensions::Agentic::Imagination.settings[:dream][:cycle_interval]
+                return seconds if seconds.is_a?(Numeric) && seconds.real? && seconds.finite? && seconds.positive?
 
-              def function = :execute_dream_cycle
+                raise ArgumentError, 'dream.cycle_interval must be a positive finite number of seconds'
+              end
+
+              def function
+                log.debug { 'action=select_job function=execute_dream_cycle' }
+                :execute_dream_cycle
+              end
             end
           end
         end

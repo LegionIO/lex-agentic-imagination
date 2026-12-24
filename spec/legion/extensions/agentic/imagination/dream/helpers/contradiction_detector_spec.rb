@@ -5,6 +5,36 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Contrad
   let(:store) { Legion::Extensions::Agentic::Memory::Trace::Helpers::Store.new }
 
   describe '.detect' do
+    it 'limits work to new pairs across overlapping tags and excludes prior suggestions and personal traces' do
+      rows = Array.new(8) do |i|
+        trace_helper.new_trace(type: :semantic, content_payload: "Note #{i}", domain_tags: %w[status shared],
+                               emotional_valence: i.even? ? 0.8 : -0.8)
+      end
+      store.write_trace(trace: rows.shift.merge(content_payload: { owner_id: 'owner', text: 'personal' }))
+      store.write_trace(trace: rows.shift.merge(content_payload: { dream_agenda: :curious, description: 'prior check' }))
+      rows.each { |row| store.write_trace(trace: row) }
+      allowed = rows.map { |row| row[:trace_id] }
+      first = described_class.detect(store: store)
+      expect(first.size).to eq(3)
+      signatures = first.to_set { |row| row[:signature] }
+      Legion::Settings.with_overlay(extensions: { agentic: { imagination: { dream: { contradiction_pair_limit: 100 } } } }) do
+        second = described_class.detect(store: store, reviewed: signatures)
+        expect(second.size).to eq(6)
+        expect((first + second).map { |row| row[:trace_ids] }.uniq.size).to eq(9)
+        expect((first + second).flat_map { |row| row[:trace_ids] }.uniq).to match_array(allowed)
+      end
+    end
+
+    it 'does no scan at zero and rejects malformed pair limits' do
+      expect(store).not_to receive(:traces_by_type)
+      Legion::Settings.with_overlay(extensions: { agentic: { imagination: { dream: { contradiction_pair_limit: 0 } } } }) do
+        expect(described_class.detect(store: store)).to be_empty
+      end
+      Legion::Settings.with_overlay(extensions: { agentic: { imagination: { dream: { contradiction_pair_limit: -1 } } } }) do
+        expect { described_class.detect(store: store) }.to raise_error(ArgumentError, /contradiction_pair_limit/)
+      end
+    end
+
     it 'finds contradictions between same-domain traces with opposing valence' do
       t1 = trace_helper.new_trace(
         type:                :trust,

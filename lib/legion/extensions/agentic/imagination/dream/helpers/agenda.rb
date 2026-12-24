@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'legion/logging/helper'
 require 'legion/extensions/agentic/imagination/settings'
 
 module Legion
@@ -9,6 +10,8 @@ module Legion
         module Dream
           module Helpers
             module Agenda
+              extend Legion::Logging::Helper
+
               module_function
 
               def build_from_phases(unresolved_traces: [], contradictions: [], walk_results: [], entropy: {}, **)
@@ -52,14 +55,18 @@ module Legion
                   }
                 end
 
+                log.debug { "action=mechanical_agenda items=#{items.size} categories=#{items.map { |item| item[:type] }.tally}" }
                 items
               end
 
-              def to_semantic_traces(agenda_items:, partition_id: nil, **)
+              def to_semantic_traces(agenda_items:, partition_id: nil, journal_scope: nil, **)
+                log.debug { "action=stage_semantic_traces items=#{agenda_items.size} categories=#{agenda_items.map { |row| row[:type] }.tally}" }
                 agenda_items.map do |item|
+                  payload = item[:content].merge(dream_agenda: item[:type])
+                  payload[:dream_scope] = journal_scope if journal_scope
                   Legion::Extensions::Agentic::Memory::Trace::Helpers::Trace.new_trace(
                     type:                :semantic,
-                    content_payload:     { dream_agenda: item[:type], **item[:content] },
+                    content_payload:     payload,
                     partition_id:        partition_id,
                     emotional_intensity: item[:weight],
                     domain_tags:         ["dream:#{item[:type]}"],

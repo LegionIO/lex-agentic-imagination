@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'legion/logging/helper'
 require 'legion/extensions/agentic/imagination/settings'
 require 'legion/extensions/agentic/imagination/time_travel/helpers/mental_journey'
 
@@ -10,6 +11,8 @@ module Legion
         module TimeTravel
           module Helpers
             class TimeTraveler
+              include Legion::Logging::Helper
+
               attr_reader :journeys, :history
 
               def initialize(**)
@@ -31,6 +34,7 @@ module Legion
                 )
                 @journeys[journey.id] = journey
                 (@journeys.size - max).times { @journeys.shift }
+                log.debug { "action=create_journey retained=#{@journeys.size} limit=#{max}" }
                 journey
               end
 
@@ -162,6 +166,7 @@ module Legion
               end
 
               def decay_all(**)
+                log.debug { "action=decay_vividness journeys=#{@journeys.size}" }
                 @journeys.each_value(&:decay_vividness)
               end
 

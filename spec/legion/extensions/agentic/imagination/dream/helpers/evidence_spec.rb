@@ -2,14 +2,13 @@
 
 require 'tmpdir'
 require 'legion/json'
+require_relative 'dream_responses'
 
 RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence do
   let(:now) { Time.utc(2026, 12, 1) }
   let(:store) { Legion::Extensions::Agentic::Memory::Trace::Helpers::Store.new }
   let(:journal) { Legion::Extensions::Agentic::Imagination::Dream::Helpers::DreamJournal }
   let(:prompts) { [] }
-  let(:llm) { Module.new }
-  let(:result) { Struct.new(:message) }
 
   def trace(id:, content:, age: 0, **extra)
     {
@@ -35,6 +34,104 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidenc
   def seed(payload:, **extra)
     helper = Legion::Extensions::Agentic::Memory::Trace::Helpers::Trace
     store.write_trace(trace: helper.new_trace(type: :episodic, content_payload: payload, unresolved: true, emotional_intensity: 0.7, **extra))
+  end
+
+  it 'fits both ranked evidence and the final payload when the serializer indents nested values' do
+    # Older MultiJson adapters can indent even when given pretty: false.
+    allow(described_class).to receive(:json_dump) { |item| Legion::JSON.dump(item, pretty: true) }
+    rows = [trace(id: 1, age: 100, content: "First café\nreview."), trace(id: 2, content: 'Second review.')]
+    observations = rows.map { |row| described_class.observation(trace: row) }
+    payload = { evidence: observations }
+    actual = Legion::JSON.dump(payload, pretty: true).bytesize
+    with_policy(prompt_bytes: actual - 1, trace_limit: 2, recent_limit: 0) do
+      selection = described_class.select(traces: rows, unresolved: rows, history: [], history_ids: %w[1 2], now: now)
+      expect(selection).to include(source_ids: ['1'], before_trace_id: '2')
+      expect(described_class.pack(groups: payload, budget: actual - 1)).to eq(evidence: observations.first(1))
+      expect(described_class.pack(groups: payload, budget: actual)).to eq(payload)
+    end
+  end
+
+  it 'does not substitute an agenda default for a missing or unoffered workflow selection' do
+    gap = { type: :architectural_gap, content: { question: 'Is an earlier route still failing?' } }
+    choice = 'Does a later delivery on the selected route complete?'
+    scope = { agenda_snapshot: [gap], workflow_reviews: [{ next_checks: { 'repeat' => choice } }] }
+
+    expect(described_class.review(data: scope)).not_to have_key(:questions)
+    expect(described_class.review(data: scope.merge(workflow_check: 'Unrelated instruction'))).not_to have_key(:questions)
+    expect(described_class.review(data: scope.merge(workflow_check: choice))[:questions]).to eq([choice])
+    expect(described_class.review(data: { agenda_snapshot: [gap] })[:questions]).to eq([gap.dig(:content, :question)])
+  end
+
+  it 'passes unverified issue reports as hypotheses and leaves observed findings in outcomes' do
+    report = { type: :architectural_gap, content: { model: :repository_change, description: 'The issue reports a blank export.',
+                                                 evidence: { kind: 'open_issue', verified: false } } }
+    result = { type: :architectural_gap, content: { model: :repository_change, description: 'The export test failed.',
+                                                 evidence: { kind: 'failed_checks', verified: true } } }
+    view = described_class.review(data: { agenda_snapshot: [report, result], previous_checks: ['Inspect the sample.'] })
+    expect(view).to include(outcomes: ['The export test failed.'], hypotheses: ['Inspect the sample.', 'The issue reports a blank export.'])
+  end
+
+  it 'stops sizing a full group after accepting whole rows and ignores oversized predecessors' do
+    groups = { evidence: %w[large first unused] }
+    visited = []
+    selected = described_class.pack(groups: groups, budget: 100, capacities: { evidence: 1 }) do |row|
+      visited << row
+      row == 'large' ? 101 : Legion::JSON.dump(row).bytesize
+    end
+    expect(selected).to eq(evidence: ['first'])
+    expect(visited).to eq(%w[large first])
+    expect(described_class.pack(groups: groups, budget: nil, capacities: { evidence: 1 })).to eq(evidence: ['large'])
+  end
+
+  it 'honors the custom size of every evidence row with compact and indented JSON' do
+    groups = { evidence: %w[expensive allowed], partner_context: ['A cue'] }
+    [false, true].each do |indented|
+      allow(described_class).to receive(:json_dump) { |item| Legion::JSON.dump(item, pretty: indented) }
+      expected = { evidence: ['allowed'], partner_context: ['A cue'] }
+      budget = Legion::JSON.dump(expected, pretty: indented).bytesize
+      visited = []
+      packed = described_class.pack(groups: groups, budget: budget) do |row|
+        visited << row
+        row == 'expensive' ? budget : Legion::JSON.dump(row).bytesize
+      end
+      expect(visited).to eq(groups[:evidence])
+      expect(packed).to eq(expected)
+    end
+  end
+
+  it 'makes progress on the oldest unreviewed work even with a higher ranked recent tail' do
+    rows = [trace(id: 1, content: 'hidden', domain_tags: ['owner:other']), trace(id: 2, content: 'older', age: 600),
+            trace(id: 3, content: 'already reviewed', age: 400), trace(id: 4, content: 'deferred', age: 300),
+            trace(id: 5, content: 'recent')]
+    prior = [{ signatures: [Digest::SHA256.hexdigest('already reviewed')], narrative: 'Previous work.' }]
+    with_policy(trace_limit: 2) do
+      selected = described_class.select(traces: rows, unresolved: rows, history: prior, now: now, history_ids: %w[1 2 3 4])
+      expect(selected[:source_ids]).to eq(%w[2 5])
+      expect(selected[:before_trace_id]).to eq('4')
+    end
+  end
+
+  it 'resumes at the first unique record omitted by the encoded budget' do
+    rows = [trace(id: 1, content: 'Older check for the release candidate', age: 500),
+            trace(id: 2, content: 'OLDER check for the release candidate', age: 100),
+            trace(id: 3, content: 'Check the status of the newest build')]
+    with_policy(trace_limit: 3, prompt_bytes: 105) do
+      first = described_class.select(traces: rows, unresolved: rows, history: [], now: now, history_ids: %w[1 2 3])
+      expect(first[:source_ids]).to eq(['1'])
+      expect(first[:before_trace_id]).to eq('3')
+      second = described_class.select(traces: rows, unresolved: rows, history: [first.slice(:signatures)], now: now, history_ids: ['3'])
+      expect(second[:source_ids]).to eq(['3'])
+      expect(second[:before_trace_id]).to be_nil
+    end
+  end
+
+  it 'reports selected history positions relative to the latest cycle, skipping duplicates and empty notes' do
+    lines = []
+    allow(described_class.log).to receive(:debug) { |&event| lines << event.call }
+    history = ['first', 'repeat', nil, 'repeat'].map { |text| { signatures: [], narrative: text } }
+    result = choose(rows: [trace(id: 1, content: 'fresh')], previous: history)
+    expect(result[:previous_narrations]).to eq(%w[first repeat])
+    expect(lines).to include(a_string_including('action=select_evidence', 'admitted=1', 'prior_cycles=4', 'prior_offsets=[4, 1]'))
   end
 
   it 'ranks by the live goal and recency independently of insertion order' do
@@ -93,6 +190,19 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidenc
     result = choose(rows: rows, previous: history)
     expect(result[:evidence].map { |row| row[:content_payload] }).to eq(rows.first(64).map { |row| row[:content_payload] })
     expect(result[:previous_narrations]).to eq(history.last(12).map { |row| row[:narrative] })
+  end
+
+  it 'keeps the most recent distinct narrations in time order without dropping any evidence signatures' do
+    text = '¿Qué cambió?'
+    previous = ['Older note.', text, '結果を照合する。', text, text, nil].each_with_index.map do |note, index|
+      { signatures: [Digest::SHA256.hexdigest("input #{index}")], narrative: note }
+    end
+    rows = previous.each_index.map { |index| trace(id: index, content: "input #{index}") }
+    with_policy(history_limit: 2) do
+      chosen = choose(rows: rows, previous: previous)
+      expect(chosen[:previous_narrations]).to eq(['結果を照合する。', text])
+      expect(chosen[:new_evidence_count]).to eq(0)
+    end
   end
 
   it 'counts escaped UTF-8 JSON and records only the observations and cues admitted to both requests' do
@@ -237,6 +347,8 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidenc
   end
 
   describe 'scheduled dream prompts' do
+    include_context 'dream inference'
+
     around do |example|
       Dir.mktmpdir('dream') do |dir|
         @directory = dir
@@ -246,9 +358,6 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidenc
     end
 
     before do
-      stub_const('Legion::LLM', llm)
-      stub_const('Legion::LLM::LLMError', Class.new(StandardError))
-      allow(llm).to receive(:started?).and_return(true)
       allow(llm).to receive(:chat) do |message:, caller:, system:, tools:, tool_choice:, debate:, tokens:, **options|
         expect(options.slice(:provider, :instance, :model, :tier).compact).to be_empty
         expect(system).to include('Earlier narrations')
@@ -259,7 +368,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidenc
         op = caller[:operation]
         prompts << [op, Legion::JSON.load(message.lines.last)]
         reply = op == :synthesize_agenda ? 'ITEM: curious | 0.6 | Compare the two readings' : "Reflection #{prompts.length}"
-        result.new({ content: reply })
+        dream_response(content: reply)
       end
     end
 
@@ -279,6 +388,89 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidenc
         expect(data[:previous_narrations]).to eq([past])
         expect(Legion::JSON.dump(data).bytesize).to be > 12_288
       end
+    end
+
+    it 'records a repeated reflection once, keeps both observations and compacts without another agenda' do
+      earlier = '¿Qué lector falló?'
+      summary = 'CHECK | Comparar las fechas.'
+      fresh = 'La fecha del archivo cambió.'
+      replies = ['ITEM: curious | 0.6 | Revisar el lector.', earlier, 'ITEM: curious | 0.7 | Revisar la fecha.', earlier,
+                 summary, 'ITEM: curious | 0.8 | Examinar el archivo.', fresh]
+      allow(llm).to receive(:chat) do |message:, caller:, **|
+        prompts << [caller[:operation], Legion::JSON.load(message.lines.last)]
+        dream_response(content: replies.shift)
+      end
+      scope = journal.scope(partition: store.partition_id)
+      observations = ['El lector anterior falló.', 'El lector nuevo también falló.']
+      observations.each do |observation|
+        seed(payload: observation)
+        expect(fresh_client.execute_dream_cycle[:status]).to eq(:completed)
+      end
+      history = journal.recent(scope: scope)
+      expect(history.map { |entry| entry[:narrative] }).to eq([earlier, nil])
+      expect(history.flat_map { |entry| entry[:signatures] }.uniq.size).to eq(2)
+      notice = File.read(Dir.glob(File.join(@directory, 'dream-*.md')).max)
+      expect(notice).to include('repeated a recent reflection', observations.last)
+      expect(notice).not_to include(earlier)
+
+      seed(payload: observations.last)
+      count = store.all_traces.size
+      expect(fresh_client.execute_dream_cycle.dig(:phases, :compaction)).to eq(status: :compacted, batches: 1, inputs: 3, summaries: 1)
+      expect(fresh_client.execute_dream_cycle[:status]).to eq(:current)
+      expect(store.all_traces.size).to eq(count)
+      expect(prompts.last.last).to contain_exactly(earlier, 'Revisar el lector.', 'Revisar la fecha.')
+
+      seed(payload: 'El archivo tiene otra fecha.')
+      expect(fresh_client.execute_dream_cycle[:status]).to eq(:completed)
+      expect(prompts.map(&:first)).to eq((%i[synthesize_agenda narrate_journal] * 2) + %i[compact_dreams synthesize_agenda narrate_journal])
+      expect(prompts.last(2).map(&:last)).to all(include(previous_narrations: [earlier], previous_summaries: [summary]))
+      expect(journal.recent(scope: scope).last[:narrative]).to eq(fresh)
+    end
+
+    it 'compares omitted complete reflections locally and never includes their signatures in either prompt' do
+      scope = journal.scope(partition: store.partition_id)
+      earlier = '¿Qué lector falló? ' * 200
+      journal.write_entry(results: {}, phase_data: { journal_scope: scope, journal_narrative: earlier.strip })
+      seed(payload: 'New observation')
+      allow(llm).to receive(:chat) do |message:, caller:, **|
+        prompts << [caller[:operation], Legion::JSON.load(message.lines.last)]
+        dream_response(content: caller[:operation] == :synthesize_agenda ? 'ITEM: curious | 0.6 | Check the reader.' : earlier)
+      end
+      with_policy(prompt_bytes: 240) { expect(fresh_client.execute_dream_cycle[:status]).to eq(:completed) }
+      expect(prompts.map(&:first)).to eq(%i[synthesize_agenda narrate_journal])
+      expect(Legion::JSON.dump(prompts)).not_to include('previous_narrations', 'narration_signatures', Digest::SHA256.hexdigest(earlier.strip))
+      expect(journal.recent(scope: scope).map { |entry| entry[:narrative] }).to eq([earlier.strip, nil])
+    end
+
+    it 'keeps a new reflection that matches only a clipped prefix or another partition' do
+      scope = journal.scope(partition: store.partition_id)
+      other = journal.scope(partition: 'other')
+      prefix = '結果を照合する。'
+      journal.write_entry(results: {}, phase_data: { journal_scope: scope, journal_narrative: "#{prefix}日付も調べる。" })
+      journal.write_entry(results: {}, phase_data: { journal_scope: other, journal_narrative: prefix })
+      seed(payload: '新しい結果。')
+      enhancer = Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnhancer
+      allow(enhancer).to receive(:narrate_journal).and_return(prefix)
+      with_policy(history_bytes: prefix.bytesize) { expect(fresh_client.execute_dream_cycle[:status]).to eq(:completed) }
+      expect(prompts.first.last[:previous_narrations]).to eq([prefix])
+      expect(journal.recent(scope: scope).last[:narrative]).to eq(prefix)
+    end
+
+    it 'uses distinct summaries from older files in both prompts without rewriting the originals' do
+      scope = journal.scope(partition: store.partition_id)
+      older = File.join(@directory, "compact-#{scope}-20260101_000000_000000-#{'a' * 64}.md")
+      newer = File.join(@directory, "compact-#{scope}-20260102_000000_000000-#{'b' * 64}.md")
+      original = "- CHECK | Compare readers.\n- QUESTION|What changed?\n- CHECK | Check the cache.\n"
+      latest = "- UNKNOWN | Ignore.\n- CHECK|Compare readers.\n- CHECK  | Compare readers.\n- CONFLICT |\n- CONFLICT\t|Different dates.\n"
+      File.write(older, original)
+      File.write(newer, latest)
+      seed(payload: 'The old reader failed.')
+      expect(fresh_client.execute_dream_cycle[:status]).to eq(:completed)
+      expect(prompts.map(&:first)).to eq(%i[synthesize_agenda narrate_journal])
+      summaries = ['CHECK | Compare readers.', 'CONFLICT | Different dates.', 'QUESTION | What changed?']
+      expect(prompts.map(&:last)).to all(include(previous_summaries: summaries))
+      expect(File.read(older)).to eq(original)
+      expect(File.read(newer)).to eq(latest)
     end
 
     it 'delivers all 64 observations intact across fresh clients when their combined JSON exceeds the budget' do
@@ -320,7 +512,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidenc
       expect(Dir.children(@directory)).to be_empty
       allow(llm).to receive(:chat) do |message:, caller:, **|
         prompts << [caller[:operation], Legion::JSON.load(message.lines.last)]
-        result.new({ content: 'A valid reflection.' })
+        dream_response(content: 'A valid reflection.')
       end
       fresh_client.execute_dream_cycle
       expect(prompts.map(&:first)).to eq(%i[synthesize_agenda narrate_journal])
@@ -339,7 +531,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidenc
         raise failure if attempts == 2
 
         text = caller[:operation] == :synthesize_agenda ? 'ITEM: curious | 0.6 | Check the result' : 'The check is still pending.'
-        result.new({ content: text })
+        dream_response(content: text)
       end
       expect { client.execute_dream_cycle }.to(raise_error { |raised| expect(raised).to equal(failure) })
       expect(client.dream_store.agenda).to eq(prior)
@@ -352,9 +544,36 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidenc
       expect(attempts).to eq(4)
     end
 
+    [:error, :max_tokens, :content_filter, :tool_use, nil].each do |reason|
+      it "defers the agenda and journal on #{reason.inspect} and commits once on a completed retry" do
+        seed(payload: 'Confirm the failing step')
+        agenda = dream_response(content: 'ITEM: curious | 0.5 | Verify the change.', reason: :stop_sequence)
+        replies = [
+          dream_response(content: 'ITEM: curious | 0.5 | Partial check', reason: reason),
+          agenda, dream_response(content: 'Partial reflection', reason: reason),
+          agenda, dream_response(content: 'A complete reflection.', reason: :stop_sequence)
+        ]
+        allow(llm).to receive(:chat) do |caller:, **|
+          prompts << caller[:operation]
+          replies.shift
+        end
+        2.times do
+          expect(fresh_client.execute_dream_cycle).to include(success: false, status: :deferred)
+          expect(store.count).to eq(1)
+          expect(Dir.children(@directory)).to be_empty
+        end
+        expect(fresh_client.execute_dream_cycle).to include(success: true, status: :completed)
+        expect(prompts).to eq(%i[synthesize_agenda synthesize_agenda narrate_journal synthesize_agenda narrate_journal])
+        checks = store.all_traces.select { |row| row[:trace_type] == :semantic }
+        expect(checks.map { |row| row.dig(:content_payload, :description) }).to eq(['Verify the change.'])
+        entries = journal.recent(scope: journal.scope(partition: store.partition_id))
+        expect(entries).to contain_exactly(include(narrative: 'A complete reflection.'))
+      end
+    end
+
     it 'does not turn an empty journal response into reviewed evidence' do
       seed(payload: 'Confirm the failing step')
-      allow(llm).to receive(:chat).and_return(result.new({ content: 'ITEM: curious | 0.5 | Find the step' }), result.new({ content: '' }))
+      allow(llm).to receive(:chat).and_return(dream_response(content: 'ITEM: curious | 0.5 | Find the step'), dream_response(content: ''))
       expect(fresh_client.execute_dream_cycle).to include(success: false, status: :deferred, reason: :empty_journal)
       expect(store.count).to eq(1)
       expect(Dir.children(@directory)).to be_empty
@@ -387,7 +606,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidenc
         allow(llm).to receive(:chat) do |caller:, **|
           expect(caller[:operation]).to eq(:synthesize_agenda)
           Legion::Settings[:client][:shutting_down] = true
-          result.new({ content: 'ITEM: curious | 0.8 | Repeat the read' })
+          dream_response(content: 'ITEM: curious | 0.8 | Repeat the read')
         end
         response = fresh_client.execute_dream_cycle
         expect(response).to include(status: :deferred, reason: :shutting_down)
@@ -398,7 +617,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidenc
       ensure
         Legion::Settings[:client].replace(before_stop)
       end
-      allow(llm).to receive(:chat).and_return(result.new({ content: 'A fresh reflection' }))
+      allow(llm).to receive(:chat).and_return(dream_response(content: 'A fresh reflection'))
       expect(fresh_client.execute_dream_cycle[:status]).to eq(:completed)
       expect(Dir.children(@directory).size).to eq(1)
     end

@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'concurrent/map'
+require 'legion/logging/helper'
 require 'legion/extensions/agentic/imagination/settings'
 require 'legion/extensions/agentic/imagination/dream/helpers/constants'
 
@@ -10,6 +12,26 @@ module Legion
         module Dream
           module Helpers
             class DreamStore
+              include Legion::Logging::Helper
+
+              # Core, standalone clients and other runner hosts can share the
+              # mixin without depending on any particular constructor.
+              @active = Concurrent::Map.new
+
+              class << self
+                private
+
+                attr_reader :active
+              end
+
+              def self.admit!(owner:, **)
+                active.put_if_absent(owner.object_id, true).nil?
+              end
+
+              def self.release!(owner:, **)
+                active.delete(owner.object_id)
+              end
+
               attr_reader :agenda, :walk_results, :contradictions, :entropy_history
 
               def initialize(**)
@@ -56,6 +78,7 @@ module Legion
 
               def acknowledge!(items:, **)
                 items.each { |item| @pending_traces.delete(item) }
+                log.debug { "action=acknowledge_agenda entries=#{items.size} pending=#{@pending_traces.size}" }
                 @agenda.delete_if { |item| items.any? { |written| written.equal?(item) } }
               end
 
@@ -107,7 +130,10 @@ module Legion
 
               def trim_agenda!
                 excess = @agenda.size - Legion::Extensions::Agentic::Imagination.settings[:dream][:agenda_max_items]
-                @agenda.shift(excess) if excess.positive?
+                if excess.positive?
+                  @agenda.shift(excess)
+                  log.debug { "action=trim_agenda evicted=#{excess} retained=#{@agenda.size}" }
+                end
                 @pending_traces.keep_if { |item, _| @agenda.any? { |queued| queued.equal?(item) } }
               end
             end
