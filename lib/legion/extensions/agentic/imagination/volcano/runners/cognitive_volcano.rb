@@ -15,8 +15,8 @@ module Legion
               include Legion::Extensions::Helpers::Lex if defined?(Legion::Extensions::Helpers::Lex)
 
               def create_magma(magma_type:, domain:, content:, source:, pressure: 0.0, engine: nil, **)
-                unless Helpers::Constants::MAGMA_TYPES.include?(magma_type)
-                  return { success: false, error: :invalid_magma_type, valid_types: Helpers::Constants::MAGMA_TYPES }
+                unless Legion::Extensions::Agentic::Imagination::Volcano::Helpers::Constants::MAGMA_TYPES.include?(magma_type)
+                  return { success: false, error: :invalid_magma_type, valid_types: Legion::Extensions::Agentic::Imagination::Volcano::Helpers::Constants::MAGMA_TYPES }
                 end
 
                 magma = resolve_engine(engine).create_magma(
@@ -53,7 +53,7 @@ module Legion
                 { success: false, error: e.message }
               end
 
-              def pressurize(magma_id:, rate: Helpers::Constants::PRESSURE_RATE, engine: nil, **)
+              def pressurize(magma_id:, rate: Legion::Extensions::Agentic::Imagination::Volcano::Helpers::Constants::PRESSURE_RATE, engine: nil, **)
                 magma = resolve_engine(engine).pressurize_magma(magma_id: magma_id, rate: rate)
                 unless magma
                   log.debug { 'action=pressurize status=skipped reason=magma_not_found' }
@@ -115,7 +115,7 @@ module Legion
               end
 
               def volcano_engine
-                @volcano_engine ||= Helpers::VolcanoEngine.new
+                @volcano_engine ||= Legion::Extensions::Agentic::Imagination::Volcano::Helpers::VolcanoEngine.new
               end
             end
           end

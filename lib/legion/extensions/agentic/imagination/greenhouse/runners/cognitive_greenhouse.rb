@@ -15,7 +15,9 @@ module Legion
               include Legion::Extensions::Helpers::Lex if defined?(Legion::Extensions::Helpers::Lex)
 
               def plant_idea(plant_type:, domain:, content:, growth_stage: :seed, health: 0.5, engine: nil, **)
-                raise ArgumentError, "unknown plant_type: #{plant_type.inspect}" unless Helpers::Constants::PLANT_TYPES.include?(plant_type)
+                unless Legion::Extensions::Agentic::Imagination::Greenhouse::Helpers::Constants::PLANT_TYPES.include?(plant_type)
+                  raise ArgumentError, "unknown plant_type: #{plant_type.inspect}"
+                end
 
                 e = engine || default_engine
                 result = e.plant_in_greenhouse(
@@ -86,7 +88,7 @@ module Legion
               private
 
               def default_engine
-                @default_engine ||= Helpers::GreenhouseEngine.new
+                @default_engine ||= Legion::Extensions::Agentic::Imagination::Greenhouse::Helpers::GreenhouseEngine.new
               end
             end
           end

@@ -182,14 +182,16 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Compact
     end
   end
 
-  it 'keeps rejected sources pending and makes one standard request per attempt' do
-    error = Legion::LLM::LLMError.new('request too large')
-    allow(llm).to receive(:chat).and_raise(error)
-    expect { run_cycle(rows: notes(count: 8)) }.to(raise_error { |raised| expect(raised).to equal(error) })
-    expect(llm).to have_received(:chat).once
-    expect(Dir.glob(File.join(@directory, 'compact-*.md'))).to be_empty
-    allow(llm).to receive(:chat).and_return(dream_response(content: reply))
-    expect(run_cycle(rows: notes(count: 8))).to include(inputs: 8, batches: 1)
+  [Legion::LLM::LLMError, IOError].each do |error_type|
+    it "keeps the input claimed after an uncertain #{error_type} without another request" do
+      error = error_type.new('submission outcome unavailable')
+      allow(llm).to receive(:chat).and_raise(error)
+      expect { run_cycle(rows: notes(count: 8)) }.to(raise_error { |raised| expect(raised).to equal(error) })
+      expect(Dir.glob(File.join(@directory, 'compact-*.md'))).to be_empty
+      allow(llm).to receive(:chat).and_return(dream_response(content: reply))
+      expect(run_cycle(rows: notes(count: 8))).to include(status: :busy, reason: :unknown_dispatch)
+      expect(llm).to have_received(:chat).once
+    end
   end
 
   it 'retries only a chronological prefix on excess summaries and leaves a complete final group after restart' do
@@ -307,7 +309,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Compact
     expect(Dir.glob(File.join(@directory, 'compact-*.md'))).to be_empty
   end
 
-  [:error, :max_tokens, :content_filter, :tool_use, nil].each do |reason|
+  %i[max_tokens content_filter tool_use].each do |reason|
     it "keeps the checkpoint before a partial #{reason.inspect} summary and retries only that batch" do
       rows = notes(count: 16)
       messages = [
@@ -632,7 +634,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Compact
       expect { failed.run(traces: rows) }.to raise_error(Errno::ENOSPC)
       expect(run_cycle(rows: rows)).to include(inputs: 4)
       expect(run_cycle(rows: rows)).to include(status: :current)
-      expect(inputs.last[:sources]).to eq(inputs[-2][:sources])
+      expect(llm).to have_received(:chat).twice
     end
   end
 
@@ -768,7 +770,143 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Compact
     compactor = described_class.new(scope: scope)
     allow(compactor).to receive(:commit!).and_raise(Errno::ENOSPC)
     expect { compactor.run(traces: notes(count: 4)) }.to raise_error(Errno::ENOSPC)
-    expect(run_cycle(rows: notes(count: 4))).to include(inputs: 4)
+    allow(llm).to receive(:started?).and_return(false)
+    changed = { compaction: { context_limit: 1 } }
+    Legion::Settings.with_overlay(extensions: { agentic: { imagination: { dream: changed } } }) do
+      expect(run_cycle(rows: notes(count: 4))).to include(inputs: 4)
+    end
+    expect(llm).to have_received(:chat).once
+  end
+
+  it 'releases the file lock during inference while rejecting a concurrent submission on every batch' do
+    rows = notes(count: 16)
+    competing = []
+    compactor = described_class.new(scope: scope)
+    allow(llm).to receive(:chat) do
+      File.open(File.join(@directory, ".compact-#{scope}.lock"), File::RDWR) do |file|
+        expect(file.flock(File::LOCK_EX | File::LOCK_NB)).to be_truthy
+        file.flock(File::LOCK_UN)
+      end
+      competing << run_cycle(rows: rows)
+      expect(compactor.run(traces: rows)).to include(status: :busy, reason: :cycle_active)
+      dream_response(content: reply)
+    end
+    expect(compactor.run(traces: rows)).to include(status: :compacted, batches: 2, inputs: 16)
+    expect(competing).to all(include(status: :busy, reason: :unknown_dispatch))
+    expect(llm).to have_received(:chat).twice
+    expect(run_cycle(rows: rows)).to include(status: :current)
+  end
+
+  it 'saves a returned answer despite brief contention at the mandatory receipt update' do
+    compactor = described_class.new(scope: scope)
+    acquired = Queue.new
+    release = Queue.new
+    holder = nil
+    allow(llm).to receive(:chat) do
+      holder = Thread.new do
+        File.open(File.join(@directory, ".compact-#{scope}.lock"), File::RDWR) do |file|
+          file.flock(File::LOCK_EX)
+          acquired << true
+          release.pop
+        end
+      end
+      acquired.pop
+      dream_response(content: reply)
+    end
+    allow(compactor).to receive(:update_receipt!).and_wrap_original do |original, **arguments|
+      releaser = Thread.new do
+        sleep 0.01
+        release << true
+      end
+      original.call(**arguments)
+    ensure
+      releaser&.join
+    end
+    expect(compactor.run(traces: notes(count: 4))).to include(status: :compacted, inputs: 4)
+    expect(llm).to have_received(:chat).once
+  ensure
+    release << true
+    holder&.join
+  end
+
+  it 'retires a known-unsent claim when the service disconnects before dispatch' do
+    enhancer = Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnhancer
+    allow(enhancer).to receive(:available?).and_return(true, false, true)
+    expect(run_cycle(rows: notes(count: 4))).to include(status: :deferred, inputs: 0)
+    expect(llm).not_to have_received(:chat)
+    expect(run_cycle(rows: notes(count: 4))).to include(status: :compacted, inputs: 4)
+    expect(llm).to have_received(:chat).once
+  end
+
+  it 'rejects a selection made before another worker committed its checkpoint' do
+    rows = notes(count: 4)
+    page = Object.new
+    advanced = false
+    page.define_singleton_method(:dream_agenda_traces) do |**|
+      unless advanced
+        advanced = true
+        run = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Compaction.new(scope: 'a' * 64)
+        run.run(traces: rows)
+      end
+      rows.lazy
+    end
+    expect(described_class.new(scope: scope).run(traces: rows, store: page)).to include(status: :busy, reason: :receipt_changed)
+    expect(run_cycle(rows: rows)).to include(status: :current)
+    expect(llm).to have_received(:chat).once
+  end
+
+  it 'keeps an interrupted dispatch inspectable across a process restart without another request' do
+    rows = notes(count: 4)
+    process = Process.fork do
+      allow(llm).to receive(:chat) { Process.exit!(0) }
+      run_cycle(rows: rows)
+      Process.exit!(1)
+    end
+    _, status = Process.wait2(process)
+    expect(status.success?).to be(true)
+    receipt = Legion::JSON.load(File.read(File.join(@directory, ".compact-#{scope}.lock")))
+    expect(receipt).to include(state: 'dispatching', scope: scope)
+    expect(receipt[:sources].size).to eq(4)
+    expect(receipt[:input_digest]).to match(/\A[a-f0-9]{64}\z/)
+    expect(llm).not_to receive(:chat)
+    expect(run_cycle(rows: rows)).to include(status: :busy, reason: :unknown_dispatch)
+    expect(run_cycle(rows: rows + notes(count: 1))).to include(status: :busy, reason: :unknown_dispatch)
+  end
+
+  [:error, nil].each do |reason|
+    it "withholds an uncertain #{reason.inspect} reply across fresh clients" do
+      allow(llm).to receive(:chat).and_return(dream_response(content: 'CHECK | Incomplete', reason: reason))
+      expect(run_cycle(rows: notes(count: 4))).to include(status: :deferred, inputs: 0)
+      expect(run_cycle(rows: notes(count: 4))).to include(status: :busy, reason: :unknown_dispatch)
+      expect(llm).to have_received(:chat).once
+    end
+  end
+
+  it 'recovers an accepted file when clearing its completed receipt fails' do
+    rows = notes(count: 4)
+    failed = described_class.new(scope: scope)
+    allow(failed).to receive(:save_receipt!).and_wrap_original do |original, receipt:|
+      raise Errno::ENOSPC if receipt[:state] == 'idle'
+
+      original.call(receipt: receipt)
+    end
+    expect { failed.run(traces: rows) }.to raise_error(Errno::ENOSPC)
+    expect(run_cycle(rows: rows)).to include(status: :current)
+    expect(llm).to have_received(:chat).once
+    expect(Dir.glob(File.join(@directory, 'compact-*.md')).size).to eq(1)
+  end
+
+  it 'withholds a recovered answer after source withdrawal and lets the surviving notes progress' do
+    rows = notes(count: 4)
+    failed = described_class.new(scope: scope)
+    allow(failed).to receive(:commit!).and_raise(Errno::ENOSPC)
+    expect { failed.run(traces: rows) }.to raise_error(Errno::ENOSPC)
+    rows.first[:content_payload][:owner_id] = 'withheld'
+    expect(run_cycle(rows: rows)).to include(status: :waiting, reason: :stale_source)
+    expect(Dir.glob(File.join(@directory, 'compact-*.md'))).to be_empty
+    expect(llm).to have_received(:chat).once
+    expect(run_cycle(rows: rows)).to include(status: :compacted, inputs: 3)
+    expect(llm).to have_received(:chat).twice
   end
 
   it 'rejects invalid batch policies before sending data' do

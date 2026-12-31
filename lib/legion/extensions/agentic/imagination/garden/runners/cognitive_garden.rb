@@ -36,7 +36,7 @@ module Legion
 
               def grow(plant_id:, rate: nil, engine: nil, **)
                 eng = resolve_engine(engine)
-                p   = eng.grow_plant(plant_id: plant_id, rate: rate || Helpers::Constants::GROWTH_RATE)
+                p   = eng.grow_plant(plant_id: plant_id, rate: rate || Legion::Extensions::Agentic::Imagination::Garden::Helpers::Constants::GROWTH_RATE)
                 log.debug { 'action=grow status=completed' }
                 { success: true, plant: p.to_h }
               rescue ArgumentError => e
@@ -77,7 +77,7 @@ module Legion
               end
 
               def default_engine
-                @default_engine ||= Helpers::GardenEngine.new
+                @default_engine ||= Legion::Extensions::Agentic::Imagination::Garden::Helpers::GardenEngine.new
               end
             end
           end

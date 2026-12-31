@@ -45,8 +45,10 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnha
       end
 
       it 'reports the number of sources in the compaction batch' do
-        described_class.compact(sources: %w[観察 結果], limits: limits)
+        rejections = []
+        described_class.compact(sources: %w[観察 結果], limits: limits) { |reason| rejections << reason }
         expect(markers.first).to include('operation=compact_dreams', 'sources=2')
+        expect(rejections).to be_empty
       end
     end
 
@@ -66,7 +68,10 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnha
       pair[:trace_a][:domain_tags] << 'owner:other'
       expect(described_class.resolve_contradiction(**pair)).to be_nil
       expect(described_class.synthesize_agenda(**agenda, limit: 0)).to be_nil
-      expect(described_class.compact(sources: ['note'], limits: limits.merge(prompt_bytes: 1))).to be_nil
+      dispositions = []
+      callback = ->(**result) { dispositions << result }
+      expect(described_class.compact(sources: ['note'], limits: limits.merge(prompt_bytes: 1), on_disposition: callback)).to be_nil
+      expect(dispositions).to eq([{ submitted: false }])
     end
   end
 

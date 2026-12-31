@@ -14,10 +14,10 @@ module Legion
                                                           Legion::Extensions::Helpers.const_defined?(:Lex, false)
 
               def simulate(actions:, context: {}, mode: :prospective, risk_tolerance: :moderate, **)
-                return nil unless Helpers::Constants::MODES.include?(mode.to_sym)
-                return nil unless Helpers::Constants::RISK_TOLERANCES.include?(risk_tolerance.to_sym)
+                return nil unless Legion::Extensions::Agentic::Imagination::Imagery::Helpers::Constants::MODES.include?(mode.to_sym)
+                return nil unless Legion::Extensions::Agentic::Imagination::Imagery::Helpers::Constants::RISK_TOLERANCES.include?(risk_tolerance.to_sym)
 
-                scenarios = actions.first(Helpers::Constants::MAX_SCENARIOS).map do |action|
+                scenarios = actions.first(Legion::Extensions::Agentic::Imagination::Imagery::Helpers::Constants::MAX_SCENARIOS).map do |action|
                   build_scenario(action, context)
                 end
 
@@ -46,7 +46,7 @@ module Legion
               end
 
               def what_if(action:, context: {}, depth: 1, **)
-                actual_depth = [depth, Helpers::Constants::MAX_DEPTH].min
+                actual_depth = [depth, Legion::Extensions::Agentic::Imagination::Imagery::Helpers::Constants::MAX_DEPTH].min
                 scenario = build_scenario(action, context)
                 chain = build_consequence_chain(scenario, actual_depth)
                 scenario.evaluate
@@ -108,11 +108,11 @@ module Legion
               private
 
               def simulation_store
-                @simulation_store ||= Helpers::SimulationStore.new
+                @simulation_store ||= Legion::Extensions::Agentic::Imagination::Imagery::Helpers::SimulationStore.new
               end
 
               def build_scenario(action, context)
-                scenario = Helpers::Scenario.new(action: action, context: context)
+                scenario = Legion::Extensions::Agentic::Imagination::Imagery::Helpers::Scenario.new(action: action, context: context)
 
                 scenario.add_outcome(type: :success, likelihood: estimate_success_likelihood(action, context),
                                      value: estimate_positive_value(context), description: "#{action} succeeds",
@@ -182,9 +182,9 @@ module Legion
               end
 
               def classify_confidence(composite)
-                if composite >= Helpers::Constants::HIGH_CONFIDENCE
+                if composite >= Legion::Extensions::Agentic::Imagination::Imagery::Helpers::Constants::HIGH_CONFIDENCE
                   :high
-                elsif composite >= Helpers::Constants::MEDIUM_CONFIDENCE
+                elsif composite >= Legion::Extensions::Agentic::Imagination::Imagery::Helpers::Constants::MEDIUM_CONFIDENCE
                   :medium
                 else
                   :low

@@ -10,11 +10,12 @@ module Legion
           module Runners
             module EmbodiedSimulation
               include Legion::Logging::Helper
-              include Helpers::Constants
+              include Legion::Extensions::Agentic::Imagination::EmbodiedSimulation::Helpers::Constants
 
               include Legion::Extensions::Helpers::Lex if defined?(Legion::Extensions::Helpers::Lex)
 
-              def create_simulation(simulation_type:, domain:, initial_state: {}, fidelity: DEFAULT_FIDELITY, **)
+              def create_simulation(simulation_type:, domain:, initial_state: {},
+                                    fidelity: Legion::Extensions::Agentic::Imagination::EmbodiedSimulation::Helpers::Constants::DEFAULT_FIDELITY, **)
                 sim = engine.create_simulation(
                   simulation_type: simulation_type, domain: domain,
                   initial_state: initial_state, fidelity: fidelity
@@ -28,7 +29,7 @@ module Legion
                 { success: true, simulation_id: sim.id, simulation_type: sim.simulation_type, domain: sim.domain }
               end
 
-              def add_simulation_step(sim_id:, action:, expected_state: {}, confidence: DEFAULT_FIDELITY,
+              def add_simulation_step(sim_id:, action:, expected_state: {}, confidence: Legion::Extensions::Agentic::Imagination::EmbodiedSimulation::Helpers::Constants::DEFAULT_FIDELITY,
                                       somatic_signal: 0.0, **)
                 step = engine.add_step(
                   sim_id: sim_id, action: action, expected_state: expected_state,
@@ -122,7 +123,7 @@ module Legion
               private
 
               def engine
-                @engine ||= Helpers::SimulationEngine.new
+                @engine ||= Legion::Extensions::Agentic::Imagination::EmbodiedSimulation::Helpers::SimulationEngine.new
               end
             end
           end

@@ -190,7 +190,8 @@ module Legion
                 raise
               end
 
-              def compact(sources:, limits:, correction: false, **)
+              def compact(sources:, limits:, correction: false, on_disposition: nil, **)
+                submitted = false
                 return unless available?
 
                 prompt = compaction_prompt(sources: sources, limits: limits)
@@ -215,7 +216,9 @@ module Legion
                 end
                 log.unknown('action=gaia_llm_call source=lex-agentic-imagination operation=compact_dreams ' \
                             "api=chat input_bytes=#{prompt.bytesize} system_bytes=#{options[:system].bytesize} sources=#{sources.size}")
+                submitted = true
                 response = llm_chat(message: prompt, **options)
+                on_disposition&.call(submitted: true, response: response)
                 text = response_text(response: response, operation: :compact_dreams, started: started)
                 return unless text
 
@@ -228,6 +231,8 @@ module Legion
               rescue StandardError => e
                 log.warn { "action=compact_dreams status=failed error_class=#{e.class}" }
                 raise
+              ensure
+                on_disposition&.call(submitted: false) unless submitted
               end
 
               def parse_compaction_response(text:, limits:, **)

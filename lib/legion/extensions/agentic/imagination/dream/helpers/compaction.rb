@@ -2,12 +2,14 @@
 
 require 'digest/sha2'
 require 'fileutils'
+require 'securerandom'
 require 'tempfile'
 require 'time'
 require 'legion/json/helper'
 require 'legion/logging/helper'
 require 'legion/extensions/agentic/imagination/settings'
 require 'legion/extensions/agentic/imagination/dream/helpers/dream_journal'
+require 'legion/extensions/agentic/imagination/dream/helpers/dream_store'
 require 'legion/extensions/agentic/imagination/dream/helpers/evidence'
 require 'legion/extensions/agentic/imagination/dream/helpers/llm_enhancer'
 require 'legion/extensions/agentic/imagination/dream/helpers/retained_questions'
@@ -61,11 +63,15 @@ module Legion
                   return progress.merge(status: :disabled)
                 end
 
+                admitted = Legion::Extensions::Agentic::Imagination::Dream::Helpers::DreamStore.admit!(owner: self)
+                return progress.merge(status: :busy, reason: :cycle_active) unless admitted
+
                 FileUtils.mkdir_p(@directory)
-                File.open(File.join(@directory, ".compact-#{@scopes.min}.lock"), File::RDWR | File::CREAT | File::NOFOLLOW, 0o600) do |lock|
-                  unless lock.flock(File::LOCK_EX | File::LOCK_NB)
-                    log.debug { 'action=compact_history status=busy' }
-                    return progress.merge(status: :busy)
+                File.open(File.join(@directory, ".compact-#{@scopes.min}.lock"), File::RDWR | File::CREAT | File::NOFOLLOW, 0o600) do |file|
+                  @receipt_file = file
+                  receipt = pending_receipt
+                  if receipt.is_a?(Symbol)
+                    return progress.merge(status: receipt == :receipt_changed ? :waiting : :busy, reason: receipt)
                   end
 
                   @questions = Legion::Extensions::Agentic::Imagination::Dream::Helpers::RetainedQuestions.new(
@@ -75,13 +81,22 @@ module Legion
                     retain!(progress: progress, reason: reason, key: key, digest: digest)
                   end
                   return progress.merge(status: :deferred, reason: :shutting_down) if Legion::Settings[:client][:shutting_down]
+
+                  if pending.empty? && receipt[:state] == 'complete'
+                    retire_receipt!(receipt: receipt)
+                    return progress.merge(status: :waiting, reason: :stale_source)
+                  end
                   return progress.merge(status: :waiting) if pending.empty? && progress[:retained]
                   return progress.merge(status: :current) if pending.empty?
 
                   compact_batches!(pending: pending, progress: progress) do |batch|
                     current_sources?(batch: batch, traces: traces, store: store)
                   end
+                ensure
+                  @receipt_file = nil
                 end
+              ensure
+                Legion::Extensions::Agentic::Imagination::Dream::Helpers::DreamStore.release!(owner: self) if admitted
               end
 
               private
@@ -98,38 +113,212 @@ module Legion
 
                   signature = Digest::SHA256.hexdigest(json_dump(batch.map(&:first)))
                   log.debug { "action=compact_history status=selected inputs=#{batch.size} signature=#{signature} correction=#{!correction.nil?}" }
-                  rejection = nil
-                  summaries = Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnhancer.compact(
-                    sources: batch.map(&:last), limits: @limits, correction: !correction.nil?
-                  ) { |reason| rejection = reason }
+                  receipt = claim_batch!(batch: batch, correction: !correction.nil?)
+                  if receipt.is_a?(Symbol)
+                    return progress.merge(status: receipt == :stale_source ? :waiting : :busy, reason: receipt)
+                  end
+                  return progress.merge(status: :deferred) unless receipt
+
+                  summaries, rejection = batch_response!(receipt: receipt, batch: batch, correction: !correction.nil?)
                   unless yield(batch)
+                    retire_receipt!(receipt: receipt) if summaries
                     reason = @questions.restored(batch: batch).empty? ? :stale_source : :stale_question
                     log.warn { "action=compact_history status=waiting reason=#{reason} signature=#{signature}" }
                     return progress.merge(status: :waiting, reason: reason)
                   end
                   unless summaries
-                    return progress.merge(status: :deferred, reason: :shutting_down) if Legion::Settings[:client][:shutting_down]
+                    result = rejected_batch_result(progress: progress, rejection: rejection, correction: correction,
+                                                   remaining: remaining, batch_size: batch.size)
+                    return result unless result == :correct
 
-                    # A correction uses a remaining batch slot. Never retry a
-                    # partial reply or move the cursor past a rejected batch.
-                    if rejection && !correction && remaining > 1 && @dream[:recover_rejected_reply] == true
-                      log.warn { "action=compact_history status=recovering reason=#{rejection} batch_size=#{batch.size}" }
-                      correction = rejection
-                      next
-                    end
-
-                    log.warn { "action=compact_history status=deferred reason=#{rejection || :no_valid_summary} batch_size=#{batch.size}" }
-                    return progress.merge(status: :deferred, reason: rejection).compact
+                    correction = rejection
+                    next
                   end
 
                   correction = nil
-                  commit!(batch: batch, summaries: summaries, signature: signature)
+                  committed = commit!(batch: batch, summaries: summaries, receipt: receipt)
+                  return progress.merge(status: :busy, reason: :receipt_changed) unless committed == true
+
+                  log.info { "action=compact_batch status=committed inputs=#{batch.size} summaries=#{summaries.size} signature=#{signature}" }
                   pending.shift(batch.size)
                   progress[:batches] += 1
                   progress[:inputs] += batch.size
                   progress[:summaries] += summaries.size
                 end
                 progress.merge(status: :compacted)
+              end
+
+              def rejected_batch_result(progress:, rejection:, correction:, remaining:, batch_size:)
+                return progress.merge(status: :deferred, reason: :shutting_down) if Legion::Settings[:client][:shutting_down]
+
+                # A correction consumes a remaining batch slot. An incomplete
+                # or uncertain reply never starts another call in this cycle.
+                if rejection && !correction && remaining > 1 && @dream[:recover_rejected_reply] == true
+                  log.warn { "action=compact_history status=recovering reason=#{rejection} batch_size=#{batch_size}" }
+                  return :correct
+                end
+
+                log.warn { "action=compact_history status=deferred reason=#{rejection || :no_valid_summary} batch_size=#{batch_size}" }
+                progress.merge(status: :deferred, reason: rejection).compact
+              end
+
+              def pending_receipt
+                receipt = receipt_snapshot
+                return :receipt_busy if receipt == :busy
+                return :unknown_dispatch if receipt[:state] == 'dispatching'
+
+                if receipt[:state] == 'complete' && committed_receipt?(receipt: receipt)
+                  retire_receipt!(receipt: receipt)
+                  receipt = receipt_snapshot
+                  return :receipt_busy if receipt == :busy
+                end
+                @receipt_generation = receipt.fetch(:generation)
+                return :receipt_changed if receipt[:state] == 'complete' && receipt[:scope] != @scope
+
+                receipt
+              end
+
+              def batch_response!(receipt:, batch:, correction:)
+                return [receipt[:summaries], nil] if receipt[:summaries]
+
+                rejection = nil
+                received = false
+                cleared = false
+                disposition = lambda do |submitted:, response: nil|
+                  if submitted
+                    received = terminal_response?(response: response)
+                  else
+                    retire_receipt!(receipt: receipt)
+                    cleared = true
+                  end
+                end
+                summaries = Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnhancer.compact(
+                  sources: batch.map(&:last), limits: @limits, correction: correction, on_disposition: disposition
+                ) { |reason| rejection = reason }
+                if summaries
+                  update_receipt!(receipt: receipt, changes: { state: 'complete', summaries: summaries })
+                elsif (received || rejection) && !cleared
+                  retire_receipt!(receipt: receipt)
+                end
+                [summaries, rejection]
+              end
+
+              def terminal_response?(response:)
+                response.is_a?(Legion::LLM::Inference::Response) && response.stop.is_a?(Hash) &&
+                  %i[end_turn stop_sequence max_tokens content_filter tool_use].include?(response.stop[:reason])
+              end
+
+              # The existing scope lock protects only receipt updates. Inference and
+              # live-source reads run unlocked. An uncertain submission stays visible
+              # here across restart and never becomes permission to submit it again.
+              def with_receipt_lock(wait: false)
+                operation = wait ? File::LOCK_EX : File::LOCK_EX | File::LOCK_NB
+                return :busy unless @receipt_file.flock(operation)
+
+                begin
+                  @receipt_file.rewind
+                  text = @receipt_file.read
+                  receipt = text.empty? ? { state: 'idle', generation: 0 } : json_load(text)
+                  unless receipt.is_a?(Hash) && %w[idle dispatching complete].include?(receipt[:state]) &&
+                         receipt[:generation].is_a?(Integer) && receipt[:generation] >= 0
+                    raise ArgumentError, 'invalid dream compaction receipt'
+                  end
+
+                  yield receipt
+                ensure
+                  @receipt_file.flock(File::LOCK_UN)
+                end
+              end
+
+              def receipt_snapshot
+                with_receipt_lock { |receipt| receipt }
+              end
+
+              def save_receipt!(receipt:)
+                @receipt_file.rewind
+                @receipt_file.write(json_dump(receipt))
+                @receipt_file.truncate(@receipt_file.pos)
+                @receipt_file.flush
+                @receipt_file.fsync
+                @receipt_generation = receipt.fetch(:generation)
+                receipt
+              end
+
+              def update_receipt!(receipt:, changes:)
+                result = with_receipt_lock(wait: true) do |current|
+                  raise IOError, 'dream compaction receipt changed' unless current[:attempt] == receipt[:attempt]
+
+                  save_receipt!(receipt: current.merge(changes).merge(generation: current.fetch(:generation) + 1))
+                end
+                raise IOError, 'dream compaction receipt busy' if result == :busy
+
+                result
+              end
+
+              def retire_receipt!(receipt:)
+                result = with_receipt_lock(wait: true) do |current|
+                  raise IOError, 'dream compaction receipt changed' unless current[:attempt] == receipt[:attempt]
+
+                  save_receipt!(receipt: { state: 'idle', generation: current.fetch(:generation) + 1 })
+                end
+                raise IOError, 'dream compaction receipt busy' if result == :busy
+
+                result
+              end
+
+              def committed_receipt?(receipt:)
+                output = receipt[:output]
+                return false unless output.is_a?(String) && File.basename(output) == output
+
+                path = File.join(@directory, output)
+                return false unless File.file?(path)
+
+                File.open(path, File::RDONLY | File::NOFOLLOW) do |file|
+                  file.gets == "# Dream compaction\n" && file.gets == "<!-- Compaction attempt: #{receipt.fetch(:attempt)} -->\n"
+                end
+              end
+
+              def reusable_summaries?(summaries:)
+                summaries.is_a?(Array) && summaries.size.between?(1, @limits[:max_summaries_per_batch]) && summaries.all? do |line|
+                  line.is_a?(String) && line.bytesize <= @limits[:summary_bytes] &&
+                    Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnhancer.compaction_summary(line: line) == line
+                end
+              end
+
+              def policy_digest
+                Digest::SHA256.hexdigest(json_dump(@limits))
+              end
+
+              def claim_batch!(batch:, correction:)
+                input = batch.map { |key, _, digest, reference, text| [key, digest, reference, Digest::SHA256.hexdigest(text)] }
+                digest = Digest::SHA256.hexdigest(json_dump([@scope, @scopes.sort, @frontier, @limits, input]))
+                available = Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnhancer.available?
+                snapshot = receipt_snapshot
+                return :receipt_busy if snapshot == :busy
+
+                reusable = snapshot[:state] == 'complete' && reusable_summaries?(summaries: snapshot[:summaries])
+                with_receipt_lock do |current|
+                  next :receipt_changed unless current.fetch(:generation) == @receipt_generation
+                  next current if reusable && current[:attempt] == snapshot[:attempt] && current[:scope] == @scope &&
+                                  current[:cursor] == @frontier && current[:sources] == input
+                  next :unknown_dispatch if current[:state] == 'dispatching'
+
+                  if current[:state] == 'complete'
+                    next :receipt_changed unless current[:scope] == @scope && current[:cursor] == @frontier
+
+                    # A known completed answer may be discarded after its exact
+                    # input changes. A pending submission is never retired here.
+                    save_receipt!(receipt: { state: 'idle', generation: current.fetch(:generation) + 1 })
+                    next :stale_source
+                  end
+                  next unless available
+
+                  save_receipt!(receipt: {
+                                  state: 'dispatching', generation: current.fetch(:generation) + 1,
+                    attempt: SecureRandom.uuid, scope: @scope, scopes: @scopes, cursor: @frontier,
+                    input_digest: digest, policy_digest: policy_digest, sources: input, correction: correction
+                                })
+                end
               end
 
               # Retry excess summaries against fewer whole notes. Keep enough
@@ -419,20 +608,29 @@ module Legion
                 end
               end
 
-              def commit!(batch:, summaries:, signature:)
-                # A retry can consist entirely of older records. Keep the
-                # forward cursor and publish a new file alongside its predecessor.
-                cursor = [@frontier, batch.last.first].compact.max
-                suffix, records = @questions.changes(batch: batch)
-                path = File.join(@directory, "compact-#{@scope}-#{cursor}#{suffix}.md")
-                Tempfile.create('summary', @directory) do |file|
-                  file.puts '# Dream compaction', *records, '', "Derived from #{batch.size} previous dream notes.", ''
-                  summaries.each { |line| file.puts "- #{line}" }
-                  file.close
-                  File.rename(file.path, path)
+              def commit!(batch:, summaries:, receipt:)
+                with_receipt_lock(wait: true) do |current|
+                  next false unless current[:state] == 'complete' && current[:attempt] == receipt[:attempt]
+
+                  # Keep the forward cursor when replaying retained questions.
+                  cursor = [@frontier, batch.last.first].compact.max
+                  suffix, records = @questions.changes(batch: batch)
+                  name = "compact-#{@scope}-#{cursor}#{suffix}.md"
+                  path = File.join(@directory, name)
+                  save_receipt!(receipt: current.merge(output: name, generation: current.fetch(:generation) + 1))
+                  Tempfile.create('summary', @directory) do |file|
+                    file.puts '# Dream compaction', "<!-- Compaction attempt: #{receipt.fetch(:attempt)} -->", *records,
+                              '', "Derived from #{batch.size} previous dream notes.", ''
+                    summaries.each { |line| file.puts "- #{line}" }
+                    file.flush
+                    file.fsync
+                    file.close
+                    File.rename(file.path, path)
+                  end
+                  @frontier = cursor
+                  save_receipt!(receipt: { state: 'idle', generation: @receipt_generation + 1 })
+                  true
                 end
-                @frontier = cursor
-                log.info { "action=compact_batch status=committed inputs=#{batch.size} summaries=#{summaries.size} signature=#{signature}" }
               end
             end
           end

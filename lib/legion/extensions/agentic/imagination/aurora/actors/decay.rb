@@ -10,6 +10,11 @@ module Legion
         module Aurora
           module Actor
             class Decay < Legion::Extensions::Actors::Every
+              # Maintain process-local state without creating tasks or downstream work.
+              use_runner false
+              check_subtask false
+              generate_task false
+
               def runner_class = Legion::Extensions::Agentic::Imagination::Aurora::Runners::CognitiveAurora
 
               def runner_function
@@ -23,10 +28,6 @@ module Legion
 
                 raise ArgumentError, 'aurora.decay_interval must be a positive finite number of seconds'
               end
-
-              def use_runner? = false
-              def check_subtask? = false
-              def generate_task? = false
             end
           end
         end

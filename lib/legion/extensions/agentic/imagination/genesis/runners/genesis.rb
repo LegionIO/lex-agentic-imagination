@@ -12,7 +12,7 @@ module Legion
               include Legion::Logging::Helper
 
               def plant_seed(raw_material:, domain:, engine: nil,
-                             germination_potential: Helpers::Constants::DEFAULT_GERMINATION,
+                             germination_potential: Legion::Extensions::Agentic::Imagination::Genesis::Helpers::Constants::DEFAULT_GERMINATION,
                              novelty_score: 0.0, viability: 0.0, **)
                 e      = engine || default_engine
                 result = e.plant(raw_material: raw_material, domain: domain,
@@ -22,7 +22,7 @@ module Legion
                 { success: result[:planted], **result }
               end
 
-              def germinate_seed(seed_id:, engine: nil, boost: Helpers::Constants::GERMINATION_BOOST, **)
+              def germinate_seed(seed_id:, engine: nil, boost: Legion::Extensions::Agentic::Imagination::Genesis::Helpers::Constants::GERMINATION_BOOST, **)
                 e      = engine || default_engine
                 result = e.germinate(seed_id: seed_id, boost: boost)
                 log.debug { "action=germinate_seed success=#{result[:germinated]}" }
@@ -36,7 +36,7 @@ module Legion
                 { success: result[:birthed], **result }
               end
 
-              def nurture_concept(concept_id:, engine: nil, boost: Helpers::Constants::MATURITY_BOOST, **)
+              def nurture_concept(concept_id:, engine: nil, boost: Legion::Extensions::Agentic::Imagination::Genesis::Helpers::Constants::MATURITY_BOOST, **)
                 e      = engine || default_engine
                 result = e.nurture(concept_id: concept_id, boost: boost)
                 log.debug { "action=nurture_concept success=#{result[:nurtured]}" }
@@ -111,7 +111,7 @@ module Legion
               private
 
               def default_engine
-                @default_engine ||= Helpers::GenesisEngine.new
+                @default_engine ||= Legion::Extensions::Agentic::Imagination::Genesis::Helpers::GenesisEngine.new
               end
             end
           end

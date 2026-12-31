@@ -25,6 +25,10 @@ RSpec.describe Legion::Extensions::Agentic::Imagination, 'actor intervals' do
     it "uses #{section}.#{key} at timer startup and preserves its original default" do
       target = actor.allocate
       expect(target.time).to eq(seconds)
+      expect(target.run_now?).to be(false)
+      expect(target.use_runner?).to be(section == :dream)
+      expect(target.generate_task?).to be(section == :dream)
+      expect(target.check_subtask?).to be(false)
       settings = { agentic: { imagination: { section => { key => 17.5 } } } }
       Legion::Settings.with_overlay(extensions: settings) { expect(target.time).to eq(17.5) }
       expect(target.time).to eq(seconds)

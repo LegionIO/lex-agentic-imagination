@@ -143,7 +143,7 @@ module Legion
               private
 
               def creative_engine
-                @creative_engine ||= Helpers::CreativeEngine.new
+                @creative_engine ||= Legion::Extensions::Agentic::Imagination::Creativity::Helpers::CreativeEngine.new
               end
 
               def harvest_seeds(tick_results)
@@ -167,7 +167,7 @@ module Legion
               end
 
               def mode_breakdown(store)
-                Helpers::Constants::CREATIVITY_MODES.to_h do |mode|
+                Legion::Extensions::Agentic::Imagination::Creativity::Helpers::Constants::CREATIVITY_MODES.to_h do |mode|
                   [mode, store.ideas.count { |i| i.mode == mode }]
                 end
               end

@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.1.34] - 2026-12-31
+
+### Fixed
+- Resolve bundled runner helpers through their full namespaces and declare maintenance execution flags with the native actor DSL. Preserve existing intervals, task behavior, and local dispatch.
+- Release the compaction file lock before inference and live-source reads. Keep an inspectable in-flight claim in the existing receipt, recover completed summaries without another request after a write failure, and withhold automatic retries when dispatch is uncertain.
+
 ## [0.1.33] - 2026-12-24
 
 ### Fixed

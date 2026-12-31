@@ -10,6 +10,12 @@ module Legion
         module Prospection
           module Actor
             class Decay < Legion::Extensions::Actors::Every
+              # Maintain process-local state without creating tasks or downstream work.
+              use_runner false
+              check_subtask false
+              generate_task false
+              run_now false
+
               def runner_class
                 Legion::Extensions::Agentic::Imagination::Prospection::Runners::Prospection
               end
@@ -24,22 +30,6 @@ module Legion
                 return seconds if seconds.is_a?(Numeric) && seconds.real? && seconds.finite? && seconds.positive?
 
                 raise ArgumentError, 'prospection.decay_interval must be a positive finite number of seconds'
-              end
-
-              def run_now?
-                false
-              end
-
-              def use_runner?
-                false
-              end
-
-              def check_subtask?
-                false
-              end
-
-              def generate_task?
-                false
               end
             end
           end

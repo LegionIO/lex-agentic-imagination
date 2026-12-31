@@ -68,7 +68,7 @@ module Legion
                   count: results.size }
               end
 
-              def decay_all(rate: Helpers::Constants::SUBSTANCE_DECAY, engine: nil, **)
+              def decay_all(rate: Legion::Extensions::Agentic::Imagination::Alchemy::Helpers::Constants::SUBSTANCE_DECAY, engine: nil, **)
                 eng = resolve_engine(engine)
                 eng.decay_all!(rate: rate)
                 log.debug { "action=decay_all remaining=#{eng.all_substances.size}" }
@@ -97,7 +97,7 @@ module Legion
               end
 
               def default_engine
-                @default_engine ||= Helpers::AlchemyEngine.new
+                @default_engine ||= Legion::Extensions::Agentic::Imagination::Alchemy::Helpers::AlchemyEngine.new
               end
             end
           end

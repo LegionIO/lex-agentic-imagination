@@ -5,7 +5,7 @@ Domain consolidation gem for imagination, creativity, and offline simulation. Bu
 ## Overview
 
 **Gem**: `lex-agentic-imagination`
-**Version**: 0.1.33
+**Version**: 0.1.34
 **Namespace**: `Legion::Extensions::Agentic::Imagination`
 
 Imagination disables remote invocation and MCP tool discovery at the extension
@@ -371,8 +371,8 @@ runner can finish it on the next call. It reuses the staged trace IDs and
 records the evidence signatures without another inference call. The receipt
 holds no journal prose. It expires after `partition_ttl` and is discarded
 when the store, scope or session changes or a required trace disappears.
-A later proposal with the same text gets a new ID. This recovery is local
-to a running process. Only saved journal and compaction files survive a restart.
+A later proposal with the same text gets a new ID. This agenda recovery is
+local to a running process. Compaction retains its separate receipt on disk.
 
 Unscoped legacy Markdown is left untouched. Earlier suggestions in the current public
 Memory partition can still be compacted. Owner-tagged rows and personal stores
@@ -383,6 +383,19 @@ When the remaining material is earlier dream output, the actor groups notes
 into bounded chronological batches. Each batch can produce several questions,
 checks or conflicts. A successfully written `compact-*.md` journal file marks
 the last source processed. Retain these files to retain progress across restarts.
+The existing `.compact-<scope>.lock` file also records the current input claim.
+Its file lock covers brief receipt and checkpoint updates; inference and live
+source reads run unlocked. Another worker cannot submit a claimed batch.
+A completed answer can finish its checkpoint after a write failure without
+another model request, after the sources are checked again. An accepted file
+is reconciled by its attempt marker if receipt retirement was interrupted.
+An uncertain submission returns `busy` with reason `unknown_dispatch` and
+retains the receipt across restart. Time passing, new notes and another process
+do not authorize a repeat. Reconcile the original submission before retrying.
+Writers sharing this directory must all understand these receipts. Quiesce older
+compaction writers before upgrading or restoring an older package; they ignore
+in-flight claims once the file lock is released. The recovery checks cover process
+restart, not machine failure or power-loss guarantees.
 When the host verifies the same owner, machine and Memory partition in
 agent and infra modes, the later checkpoint applies to the legacy notes
 visible in both modes. Each mode retains its own position for scoped notes

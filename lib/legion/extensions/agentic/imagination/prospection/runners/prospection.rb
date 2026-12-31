@@ -123,7 +123,7 @@ module Legion
               private
 
               def prospection_engine
-                @prospection_engine ||= Helpers::ProspectionEngine.new
+                @prospection_engine ||= Legion::Extensions::Agentic::Imagination::Prospection::Helpers::ProspectionEngine.new
               end
             end
           end

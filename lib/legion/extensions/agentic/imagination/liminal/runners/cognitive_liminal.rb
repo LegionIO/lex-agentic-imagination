@@ -15,7 +15,7 @@ module Legion
               def begin_crossing(origin:, destination:, domain: :general, ambiguity: nil, engine: nil, **)
                 eng = engine || @default_engine
                 crossing = eng.begin_crossing(origin: origin, destination: destination, domain: domain,
-                                              ambiguity: ambiguity || Helpers::Constants::DEFAULT_AMBIGUITY)
+                                              ambiguity: ambiguity || Legion::Extensions::Agentic::Imagination::Liminal::Helpers::Constants::DEFAULT_AMBIGUITY)
                 log.debug { 'action=begin_crossing status=completed' }
                 { success: true, crossing: crossing.to_h }
               end

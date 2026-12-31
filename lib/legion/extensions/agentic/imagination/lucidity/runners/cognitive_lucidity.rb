@@ -99,7 +99,7 @@ module Legion
               private
 
               def default_engine
-                @default_engine ||= Helpers::LucidityEngine.new
+                @default_engine ||= Legion::Extensions::Agentic::Imagination::Lucidity::Helpers::LucidityEngine.new
               end
             end
           end

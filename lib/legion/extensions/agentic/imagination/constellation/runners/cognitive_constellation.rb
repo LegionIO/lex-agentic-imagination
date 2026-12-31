@@ -77,7 +77,7 @@ module Legion
               end
 
               def default_engine
-                @default_engine ||= Helpers::SkyEngine.new
+                @default_engine ||= Legion::Extensions::Agentic::Imagination::Constellation::Helpers::SkyEngine.new
               end
             end
           end
