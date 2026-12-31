@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.1.35] - 2026-12-31
+
+### Fixed
+- Recover the exact completed compaction claim before selecting new backlog or applying changed input and batch limits. Recheck current sources and summary limits, preserve accepted correction prefixes, and leave new notes for later work without redispatching the completed request.
+- Retain an earlier completed answer when its original clipped input cannot be verified, instead of discarding it and authorizing another request.
+
 ## [0.1.34] - 2026-12-31
 
 ### Fixed

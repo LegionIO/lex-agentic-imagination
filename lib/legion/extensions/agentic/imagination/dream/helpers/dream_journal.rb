@@ -121,7 +121,8 @@ module Legion
               end
               private_class_method :matching_signatures
 
-              def pending(scope:, cursor:, limit:, recheck: false, **)
+              def pending(scope:, cursor:, limit:, recheck: false, keys: nil,
+                          source_bytes: Legion::Extensions::Agentic::Imagination.settings[:dream][:compaction][:source_bytes], **)
                 dream = Legion::Extensions::Agentic::Imagination.settings[:dream]
                 return [] unless limit.positive? && dream[:journal_enabled] && dream[:context][:history_limit].positive?
 
@@ -131,10 +132,11 @@ module Legion
                 # Count usable reflections. A failed read must stop compaction
                 # before a later file can advance the checkpoint past it.
                 entries = pending_entries(directory: directory, scope: scope, cursor: cursor)
+                entries = entries.select { |entry| keys.include?(entry.first) } if keys
                 # An already completed request must validate its submitted
                 # reflections before checkpointing, even while draining.
                 entries.take_while { recheck || !Legion::Settings[:client][:shutting_down] }.filter_map do |key, name|
-                  record = read_entry(path: File.join(directory, name), narrative_bytes: dream[:compaction][:source_bytes])
+                  record = read_entry(path: File.join(directory, name), narrative_bytes: source_bytes)
                   [key, record[:narrative]] if record && record[:narrative]
                 end.first(limit)
               end

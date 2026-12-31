@@ -5,7 +5,7 @@ Domain consolidation gem for imagination, creativity, and offline simulation. Bu
 ## Overview
 
 **Gem**: `lex-agentic-imagination`
-**Version**: 0.1.34
+**Version**: 0.1.35
 **Namespace**: `Legion::Extensions::Agentic::Imagination`
 
 Imagination disables remote invocation and MCP tool discovery at the extension
@@ -389,6 +389,15 @@ source reads run unlocked. Another worker cannot submit a claimed batch.
 A completed answer can finish its checkpoint after a write failure without
 another model request, after the sources are checked again. An accepted file
 is reconciled by its attempt marker if receipt retirement was interrupted.
+A completed claim finishes its recorded notes before another batch is selected.
+New notes and changed input or batch limits cannot enlarge that claim. Its
+recorded input limits reproduce the submitted projection; current source
+eligibility and summary limits still apply. New notes remain pending for a
+later cycle.
+An earlier receipt without input limits can recover an exact current or
+unlimited projection. If its records remain eligible but an earlier clipped
+projection cannot be checked, `source_policy_changed` retains the completed
+answer until those input limits are restored. It does not authorize redispatch.
 An uncertain submission returns `busy` with reason `unknown_dispatch` and
 retains the receipt across restart. Time passing, new notes and another process
 do not authorize a repeat. Reconcile the original submission before retrying.

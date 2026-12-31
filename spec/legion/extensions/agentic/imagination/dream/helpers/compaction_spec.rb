@@ -767,15 +767,102 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Compact
   end
 
   it 'keeps the prior checkpoint if writing the batch fails' do
+    journal = Legion::Extensions::Agentic::Imagination::Dream::Helpers::DreamJournal
+    journal.write_entry(results: {}, phase_data: { journal_scope: scope, journal_narrative: 'The original reflection.' })
+    rows = notes(count: 6)
     compactor = described_class.new(scope: scope)
     allow(compactor).to receive(:commit!).and_raise(Errno::ENOSPC)
-    expect { compactor.run(traces: notes(count: 4)) }.to raise_error(Errno::ENOSPC)
+    expect { compactor.run(traces: rows.first(4)) }.to raise_error(Errno::ENOSPC)
+    path = File.join(@directory, ".compact-#{scope}.lock")
+    legacy = Legion::JSON.load(File.read(path)).except(:limits)
+    File.write(path, Legion::JSON.dump(legacy))
+    rows.drop(4).each { |row| row[:created_at] = Time.now.utc + 1 }
+    journal.write_entry(results: {}, phase_data: { journal_scope: scope, journal_narrative: 'A later reflection.' })
     allow(llm).to receive(:started?).and_return(false)
-    changed = { compaction: { context_limit: 1 } }
+    changed = { compaction: { batch_size: 1, min_batch_size: 1, max_batches_per_cycle: 1,
+                             source_bytes: 1, prompt_bytes: 1, context_limit: 1 } }
     Legion::Settings.with_overlay(extensions: { agentic: { imagination: { dream: changed } } }) do
-      expect(run_cycle(rows: notes(count: 4))).to include(inputs: 4)
+      expect(run_cycle(rows: rows)).to include(status: :compacted, inputs: 5)
     end
     expect(llm).to have_received(:chat).once
+  end
+
+  it 'preserves a legacy completed answer while its earlier clipped projection cannot be checked' do
+    rows = notes(count: 4)
+    original = { compaction: { source_bytes: 5 } }
+    Legion::Settings.with_overlay(extensions: { agentic: { imagination: { dream: original } } }) do
+      failed = described_class.new(scope: scope)
+      allow(failed).to receive(:commit!).and_raise(Errno::ENOSPC)
+      expect { failed.run(traces: rows) }.to raise_error(Errno::ENOSPC)
+    end
+    path = File.join(@directory, ".compact-#{scope}.lock")
+    File.write(path, Legion::JSON.dump(Legion::JSON.load(File.read(path)).except(:limits)))
+    allow(llm).to receive(:started?).and_return(false)
+    expect(run_cycle(rows: rows)).to include(status: :waiting, reason: :source_policy_changed)
+    Legion::Settings.with_overlay(extensions: { agentic: { imagination: { dream: original } } }) do
+      expect(run_cycle(rows: rows)).to include(status: :compacted, inputs: 4)
+    end
+    expect(llm).to have_received(:chat).once
+  end
+
+  it 'applies the current output limit before recovering an accepted answer' do
+    rows = notes(count: 4)
+    failed = described_class.new(scope: scope)
+    allow(failed).to receive(:commit!).and_raise(Errno::ENOSPC)
+    expect { failed.run(traces: rows) }.to raise_error(Errno::ENOSPC)
+    allow(llm).to receive(:started?).and_return(false)
+    changed = { compaction: { summary_bytes: 1 } }
+    Legion::Settings.with_overlay(extensions: { agentic: { imagination: { dream: changed } } }) do
+      expect(run_cycle(rows: rows)).to include(status: :waiting, reason: :stale_source, inputs: 0)
+    end
+    expect(Dir.glob(File.join(@directory, 'compact-*.md'))).to be_empty
+    expect(llm).to have_received(:chat).once
+  end
+
+  [
+    ['a larger backlog', 2, 2, {}],
+    ['a larger minimum group', 2, 2, { min_batch_size: 8 }],
+    ['smaller input and batch limits', 4, 4,
+     { batch_size: 1, min_batch_size: 1, max_batches_per_cycle: 1, source_bytes: 1, prompt_bytes: 1, context_limit: 1 }],
+    ['an accepted correction prefix', 8, 3, {}]
+  ].each do |change, count, recovered, limits|
+    it "recovers the completed claim after a process restart with #{change} without redispatch" do
+      rows = notes(count: count + 2)
+      rows.first[:content_payload][:question] = 'Which delivery confirms recovery?'
+      process = Process.fork do
+        failed = described_class.new(scope: scope)
+        allow(failed).to receive(:commit!).and_raise(Errno::ENOSPC)
+        if recovered < count
+          excess = (1..4).map { |i| "CHECK | Consider option #{i}." }.join("\n")
+          allow(llm).to receive(:chat).and_return(dream_response(content: excess), dream_response(content: reply))
+        end
+        begin
+          failed.run(traces: rows.first(count))
+        rescue Errno::ENOSPC
+          Process.exit!(0)
+        end
+        Process.exit!(1)
+      end
+      _, status = Process.wait2(process)
+      expect(status.success?).to be(true)
+
+      page = Object.new
+      page.define_singleton_method(:dream_agenda_traces) do |since:, **|
+        rows.lazy.select { |row| !since || row[:created_at] >= since }
+      end
+      allow(llm).to receive(:started?).and_return(false)
+      Legion::Settings.with_overlay(extensions: { agentic: { imagination: { dream: { compaction: limits } } } }) do
+        result = described_class.new(scope: scope).run(traces: rows.last(1), store: page)
+        expect(result).to include(status: :compacted, batches: 1, inputs: recovered)
+      end
+      expect(llm).not_to have_received(:chat)
+      expect(described_class.new(scope: scope).recent).to eq(reply.lines(chomp: true))
+
+      allow(llm).to receive(:started?).and_return(true)
+      expect(run_cycle(rows: rows)).to include(status: :compacted, inputs: rows.size - recovered)
+      expect(inputs.flat_map { |turn| turn[:sources] }).to eq(rows.drop(recovered).map { |row| row.dig(:content_payload, :description) })
+      expect(run_cycle(rows: rows)).to include(status: :current)
+    end
   end
 
   it 'releases the file lock during inference while rejecting a concurrent submission on every batch' do
