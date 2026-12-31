@@ -6,15 +6,13 @@ module Legion
       module Imagination
         module Genesis
           class Client
-            include Runners::Genesis
+            include Legion::Extensions::Agentic::Imagination::Genesis::Runners::Genesis
 
             attr_reader :engine
 
             def initialize(engine: nil, **)
-              @engine = engine || Helpers::GenesisEngine.new
+              @engine = engine || Legion::Extensions::Agentic::Imagination::Genesis::Helpers::GenesisEngine.new
             end
-
-            private
 
             def default_engine
               @engine

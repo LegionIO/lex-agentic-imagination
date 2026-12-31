@@ -14,6 +14,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Lucidity::Client do
       custom = Legion::Extensions::Agentic::Imagination::Lucidity::Helpers::LucidityEngine.new
       c      = described_class.new(engine: custom)
       expect(c.send(:default_engine)).to be(custom)
+      expect(c.engine).to be(custom)
     end
   end
 

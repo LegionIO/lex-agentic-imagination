@@ -6,17 +6,14 @@ module Legion
       module Imagination
         module Lucidity
           class Client
-            include Runners::CognitiveLucidity
+            include Legion::Extensions::Agentic::Imagination::Lucidity::Runners::CognitiveLucidity
 
-            attr_reader :engine
+            attr_reader :engine, :default_engine
 
             def initialize(engine: nil, **)
-              @default_engine = engine || Helpers::LucidityEngine.new
+              @default_engine = engine || Legion::Extensions::Agentic::Imagination::Lucidity::Helpers::LucidityEngine.new
+              @engine = @default_engine
             end
-
-            private
-
-            attr_reader :default_engine
           end
         end
       end

@@ -6,7 +6,7 @@ module Legion
       module Imagination
         module Constellation
           class Client
-            include Runners::CognitiveConstellation
+            include Legion::Extensions::Agentic::Imagination::Constellation::Runners::CognitiveConstellation
           end
         end
       end

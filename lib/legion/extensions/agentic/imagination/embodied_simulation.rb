@@ -1,12 +1,12 @@
 # frozen_string_literal: true
 
-require_relative 'embodied_simulation/version'
-require_relative 'embodied_simulation/helpers/constants'
-require_relative 'embodied_simulation/helpers/simulation_engine'
-require_relative 'embodied_simulation/helpers/simulation_step'
-require_relative 'embodied_simulation/helpers/simulation'
-require_relative 'embodied_simulation/runners/embodied_simulation'
-require_relative 'embodied_simulation/client'
+require 'legion/extensions/agentic/imagination/embodied_simulation/version'
+require 'legion/extensions/agentic/imagination/embodied_simulation/helpers/constants'
+require 'legion/extensions/agentic/imagination/embodied_simulation/helpers/simulation_engine'
+require 'legion/extensions/agentic/imagination/embodied_simulation/helpers/simulation_step'
+require 'legion/extensions/agentic/imagination/embodied_simulation/helpers/simulation'
+require 'legion/extensions/agentic/imagination/embodied_simulation/runners/embodied_simulation'
+require 'legion/extensions/agentic/imagination/embodied_simulation/client'
 
 module Legion
   module Extensions

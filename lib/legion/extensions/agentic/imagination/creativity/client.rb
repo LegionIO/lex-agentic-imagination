@@ -12,12 +12,12 @@ module Legion
       module Imagination
         module Creativity
           class Client
-            include Runners::Creativity
+            include Legion::Extensions::Agentic::Imagination::Creativity::Runners::Creativity
 
             attr_reader :creative_engine
 
             def initialize(creative_engine: nil, **)
-              @creative_engine = creative_engine || Helpers::CreativeEngine.new
+              @creative_engine = creative_engine || Legion::Extensions::Agentic::Imagination::Creativity::Helpers::CreativeEngine.new
             end
           end
         end

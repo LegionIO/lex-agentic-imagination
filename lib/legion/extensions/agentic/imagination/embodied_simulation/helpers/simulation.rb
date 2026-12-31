@@ -7,13 +7,16 @@ module Legion
         module EmbodiedSimulation
           module Helpers
             class Simulation
-              include Constants
+              include Legion::Extensions::Agentic::Imagination::EmbodiedSimulation::Helpers::Constants
 
               attr_reader :id, :simulation_type, :domain, :initial_state, :steps,
                           :state, :outcome_valence, :fidelity, :created_at
 
-              def initialize(id:, simulation_type:, domain:, initial_state:, fidelity: DEFAULT_FIDELITY)
-                raise ArgumentError, "invalid type: #{simulation_type}" unless SIMULATION_TYPES.include?(simulation_type)
+              def initialize(id:, simulation_type:, domain:, initial_state:,
+                             fidelity: Legion::Extensions::Agentic::Imagination::EmbodiedSimulation::Helpers::Constants::DEFAULT_FIDELITY, **)
+                unless Legion::Extensions::Agentic::Imagination::EmbodiedSimulation::Helpers::Constants::SIMULATION_TYPES.include?(simulation_type)
+                  raise ArgumentError, "invalid type: #{simulation_type}"
+                end
 
                 @id              = id
                 @simulation_type = simulation_type
@@ -22,16 +25,18 @@ module Legion
                 @steps           = []
                 @state           = :pending
                 @outcome_valence = nil
-                @fidelity        = fidelity.to_f.clamp(FIDELITY_FLOOR, 1.0)
+                @fidelity        = fidelity.to_f.clamp(Legion::Extensions::Agentic::Imagination::EmbodiedSimulation::Helpers::Constants::FIDELITY_FLOOR, 1.0)
                 @created_at      = Time.now.utc
               end
 
-              def add_step(action:, expected_state:, confidence: DEFAULT_FIDELITY, somatic_signal: 0.0)
-                return nil if @steps.size >= MAX_STEPS_PER_SIM
+              def add_step(action:, expected_state:,
+                           confidence: Legion::Extensions::Agentic::Imagination::EmbodiedSimulation::Helpers::Constants::DEFAULT_FIDELITY,
+                           somatic_signal: 0.0, **)
+                return nil if @steps.size >= Legion::Extensions::Agentic::Imagination::EmbodiedSimulation::Helpers::Constants::MAX_STEPS_PER_SIM
                 return nil unless %i[pending running].include?(@state)
 
                 @state = :running if @state == :pending
-                step = SimulationStep.new(
+                step = Legion::Extensions::Agentic::Imagination::EmbodiedSimulation::Helpers::SimulationStep.new(
                   index: @steps.size, action: action, expected_state: expected_state,
                   confidence: confidence, somatic_signal: somatic_signal
                 )
@@ -39,8 +44,8 @@ module Legion
                 step
               end
 
-              def complete(valence:)
-                return nil unless OUTCOME_VALENCES.include?(valence)
+              def complete(valence:, **)
+                return nil unless Legion::Extensions::Agentic::Imagination::EmbodiedSimulation::Helpers::Constants::OUTCOME_VALENCES.include?(valence)
                 return nil unless %i[pending running].include?(@state)
 
                 @state           = :completed
@@ -104,12 +109,14 @@ module Legion
               end
 
               def fidelity_label
-                FIDELITY_LABELS.each { |range, lbl| return lbl if range.cover?(@fidelity) }
+                Legion::Extensions::Agentic::Imagination::EmbodiedSimulation::Helpers::Constants::FIDELITY_LABELS.each do |range, lbl|
+                  return lbl if range.cover?(@fidelity)
+                end
                 :phantom
               end
 
               def decay_fidelity
-                @fidelity = [@fidelity - FIDELITY_DECAY, FIDELITY_FLOOR].max
+                @fidelity = [@fidelity - Legion::Extensions::Agentic::Imagination::EmbodiedSimulation::Helpers::Constants::FIDELITY_DECAY, Legion::Extensions::Agentic::Imagination::EmbodiedSimulation::Helpers::Constants::FIDELITY_FLOOR].max
               end
 
               def to_h

@@ -13,7 +13,7 @@ module Legion
             module AssociationWalker
               extend Legion::Logging::Helper
 
-              module_function
+              extend self
 
               def walk(store:, start_id:, max_hops: Legion::Extensions::Agentic::Imagination.settings[:dream][:association_walk_hops],
                        novelty_threshold: Legion::Extensions::Agentic::Imagination.settings[:dream][:association_novelty_threshold],
@@ -77,7 +77,7 @@ module Legion
 
               # An empty edge lookup needs no second read of the full source.
               # Resolve the live source before accepting any candidate.
-              def connected_start(store:, candidates:, thresholds:)
+              def connected_start(store:, candidates:, thresholds:, **)
                 candidates.each do |candidate|
                   id = candidate[:trace_id]
                   next unless id && public_neighbors(store: store, id: id).any?
@@ -108,7 +108,7 @@ module Legion
                 traces
               end
 
-              def public_neighbors(store:, id:)
+              def public_neighbors(store:, id:, **)
                 minimum = Legion::Extensions::Agentic::Memory.settings[:trace_query][:min_strength]
                 # Traversal considers every edge. A query's default page can
                 # contain only excluded neighbors. SQL accepts an unbounded
@@ -122,18 +122,18 @@ module Legion
                 end
               end
 
-              def personal_store?(store:)
+              def personal_store?(store:, **)
                 # Only the optional local store has an owner-bound view.
                 defined?(Legion::Extensions::Agentic::Memory::Trace::Helpers::Store) &&
                   store.is_a?(Legion::Extensions::Agentic::Memory::Trace::Helpers::Store) && store.identity
               end
 
-              def public_trace?(store:, trace:)
+              def public_trace?(store:, trace:, **)
                 trace && trace[:partition_id].to_s == store.partition_id.to_s &&
                   Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.public_input?(trace: trace)
               end
 
-              def eligible_start?(trace:, thresholds:)
+              def eligible_start?(trace:, thresholds:, **)
                 return true if trace[:unresolved] == true
                 return false unless trace[:reinforcement_count].zero?
 
@@ -141,7 +141,7 @@ module Legion
                   (trace[:confidence].is_a?(Numeric) && trace[:confidence] < thresholds[:low_confidence])
               end
 
-              def compute_novelty(path:, depth:, max_hops:, types:, known_paths:)
+              def compute_novelty(path:, depth:, max_hops:, types:, known_paths:, **)
                 path_key = path.join('->')
                 return 0.0 if known_paths.include?(path_key)
 
@@ -152,8 +152,6 @@ module Legion
                 depth_weight = Legion::Extensions::Agentic::Imagination.settings[:dream][:association_depth_weight]
                 ((depth_factor * depth_weight) + (type_factor * (1.0 - depth_weight))).clamp(0.0, 1.0)
               end
-
-              private_class_method :personal_store?, :public_trace?, :public_neighbors, :connected_start, :eligible_start?, :compute_novelty
             end
           end
         end

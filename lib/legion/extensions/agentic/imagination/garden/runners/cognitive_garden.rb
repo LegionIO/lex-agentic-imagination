@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'legion/logging/helper'
+require 'legion/extensions/agentic/imagination/garden/helpers/cultivation'
 
 module Legion
   module Extensions
@@ -10,6 +11,8 @@ module Legion
           module Runners
             module CognitiveGarden
               include Legion::Logging::Helper
+              include Legion::Extensions::Agentic::Imagination::Garden::Helpers::Cultivation
+
               extend self
 
               def plant_seed(plant_type:, domain:, content:,
@@ -17,7 +20,7 @@ module Legion
                 eng = resolve_engine(engine)
                 p   = eng.plant_seed(plant_type: plant_type, domain: domain, content: content,
                                      health: health, water_level: water_level)
-                log.debug { 'action=plant_seed status=completed' }
+                log.info { 'action=plant_seed status=completed' }
                 { success: true, plant: p.to_h }
               rescue ArgumentError => e
                 handle_exception(e, level: :warn, operation: :plant_seed)
@@ -27,7 +30,7 @@ module Legion
               def create_plot(soil_type: :loamy, fertility: nil, sunlight: nil, engine: nil, **)
                 eng  = resolve_engine(engine)
                 plot = eng.create_plot(soil_type: soil_type, fertility: fertility, sunlight: sunlight)
-                log.debug { 'action=create_plot status=completed' }
+                log.info { 'action=create_plot status=completed' }
                 { success: true, plot: plot.to_h }
               rescue ArgumentError => e
                 handle_exception(e, level: :warn, operation: :create_plot)
@@ -37,7 +40,7 @@ module Legion
               def grow(plant_id:, rate: nil, engine: nil, **)
                 eng = resolve_engine(engine)
                 p   = eng.grow_plant(plant_id: plant_id, rate: rate || Legion::Extensions::Agentic::Imagination::Garden::Helpers::Constants::GROWTH_RATE)
-                log.debug { 'action=grow status=completed' }
+                log.info { 'action=grow status=completed' }
                 { success: true, plant: p.to_h }
               rescue ArgumentError => e
                 handle_exception(e, level: :warn, operation: :grow)
@@ -47,7 +50,7 @@ module Legion
               def water(plant_id:, amount: nil, engine: nil, **)
                 eng = resolve_engine(engine)
                 p   = eng.water_plant(plant_id: plant_id, amount: amount || 0.2)
-                log.debug { 'action=water status=completed' }
+                log.info { 'action=water status=completed' }
                 { success: true, plant: p.to_h }
               rescue ArgumentError => e
                 handle_exception(e, level: :warn, operation: :water)
@@ -69,16 +72,6 @@ module Legion
               end
 
               include Legion::Extensions::Helpers::Lex if defined?(Legion::Extensions::Helpers::Lex)
-
-              private
-
-              def resolve_engine(engine)
-                engine || default_engine
-              end
-
-              def default_engine
-                @default_engine ||= Legion::Extensions::Agentic::Imagination::Garden::Helpers::GardenEngine.new
-              end
             end
           end
         end

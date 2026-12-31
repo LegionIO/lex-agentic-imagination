@@ -12,29 +12,31 @@ module Legion
                 @reactions  = {}
               end
 
-              def create_substance(element_type:, domain:, content:, purity: nil, potency: nil)
-                raise ArgumentError, 'athanor full' if @substances.size >= Constants::MAX_SUBSTANCES
+              def create_substance(element_type:, domain:, content:, purity: nil, potency: nil, **)
+                raise ArgumentError, 'athanor full' if @substances.size >= Legion::Extensions::Agentic::Imagination::Alchemy::Helpers::Constants::MAX_SUBSTANCES
 
-                sub = Substance.new(element_type: element_type, domain: domain,
-                                    content: content, purity: purity, potency: potency)
+                sub = Legion::Extensions::Agentic::Imagination::Alchemy::Helpers::Substance.new(element_type: element_type, domain: domain,
+                                                                                                content: content, purity: purity, potency: potency)
                 @substances[sub.id] = sub
                 sub
               end
 
-              def advance_stage(substance_id:)
+              def advance_stage(substance_id:, **)
                 fetch_substance(substance_id).advance_stage!
               end
 
-              def catalyze(substance_id:, multiplier: Constants::CATALYST_MULTIPLIER)
+              def catalyze(substance_id:, multiplier: Legion::Extensions::Agentic::Imagination::Alchemy::Helpers::Constants::CATALYST_MULTIPLIER, **)
                 fetch_substance(substance_id).catalyze!(multiplier: multiplier)
               end
 
-              def react(reaction_type:, input_ids:, heat: 0.5, pressure: 0.5)
-                raise ArgumentError, 'too many reactions' if @reactions.size >= Constants::MAX_REACTIONS
+              def react(reaction_type:, input_ids:, heat: 0.5, pressure: 0.5, **)
+                if @reactions.size >= Legion::Extensions::Agentic::Imagination::Alchemy::Helpers::Constants::MAX_REACTIONS
+                  raise ArgumentError, 'too many reactions'
+                end
 
                 inputs = input_ids.map { |id| fetch_substance(id) }
-                crucible = Crucible.new(reaction_type: reaction_type, input_ids: input_ids,
-                                        heat: heat, pressure: pressure)
+                crucible = Legion::Extensions::Agentic::Imagination::Alchemy::Helpers::Crucible.new(reaction_type: reaction_type, input_ids: input_ids,
+                                                                                                    heat: heat, pressure: pressure)
 
                 output = synthesize(inputs, crucible)
                 @substances[output.id] = output
@@ -44,7 +46,7 @@ module Legion
                 { crucible: crucible, output: output }
               end
 
-              def decay_all!(rate: Constants::SUBSTANCE_DECAY)
+              def decay_all!(rate: Legion::Extensions::Agentic::Imagination::Alchemy::Helpers::Constants::SUBSTANCE_DECAY, **)
                 @substances.each_value { |s| s.decay!(rate: rate) }
                 pruned = @substances.select { |_, s| s.inert? }.keys
                 pruned.each { |id| @substances.delete(id) }
@@ -52,13 +54,13 @@ module Legion
               end
 
               def substances_by_stage
-                counts = Constants::STAGES.to_h { |s| [s, 0] }
+                counts = Legion::Extensions::Agentic::Imagination::Alchemy::Helpers::Constants::STAGES.to_h { |s| [s, 0] }
                 @substances.each_value { |s| counts[s.stage] += 1 }
                 counts
               end
 
               def substances_by_type
-                counts = Constants::ELEMENT_TYPES.to_h { |t| [t, 0] }
+                counts = Legion::Extensions::Agentic::Imagination::Alchemy::Helpers::Constants::ELEMENT_TYPES.to_h { |t| [t, 0] }
                 @substances.each_value { |s| counts[s.element_type] += 1 }
                 counts
               end
@@ -71,11 +73,11 @@ module Legion
                 @substances.count { |_, s| s.prima_materia? }
               end
 
-              def purest(limit: 5)
+              def purest(limit: 5, **)
                 @substances.values.sort_by { |s| -s.purity }.first(limit)
               end
 
-              def most_potent(limit: 5)
+              def most_potent(limit: 5, **)
                 @substances.values.sort_by { |s| -s.potency }.first(limit)
               end
 
@@ -100,8 +102,6 @@ module Legion
                 @reactions.values
               end
 
-              private
-
               def fetch_substance(id)
                 @substances.fetch(id) do
                   raise ArgumentError, "substance not found: #{id}"
@@ -111,7 +111,7 @@ module Legion
               def synthesize(inputs, crucible)
                 avg_purity  = inputs.sum(&:purity) / inputs.size
                 avg_potency = inputs.sum(&:potency) / inputs.size
-                boost       = crucible.intensity * Constants::TRANSMUTATION_RATE
+                boost       = crucible.intensity * Legion::Extensions::Agentic::Imagination::Alchemy::Helpers::Constants::TRANSMUTATION_RATE
 
                 create_substance(
                   element_type: inputs.first.element_type,

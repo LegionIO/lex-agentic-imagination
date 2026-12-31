@@ -37,7 +37,7 @@ module Legion
                 Keep the difference between a stated preference, an observation and your own inference clear.
               PROMPT
 
-              module_function
+              extend self
 
               def available?(**)
                 if Legion::Settings[:client][:shutting_down]
@@ -135,7 +135,7 @@ module Legion
                 [approved + other, closed]
               end
 
-              def fitting_measurements(data:, items:, recoveries:, queued:, budget:, limit:)
+              def fitting_measurements(data:, items:, recoveries:, queued:, budget:, limit:, **)
                 prior = queued.select { |row| row[:type] == :architectural_gap && row.dig(:content, :evidence) }
                 records = prior + items.sort_by { |row| -row.fetch(:weight) }
                 preview = data.merge(agenda_snapshot: records, verified_outcomes: recoveries.map { |row| row.fetch(:description) })
@@ -146,9 +146,8 @@ module Legion
                 closed = admitted_rows(rows: recoveries, offered: groups[:verified_outcomes], retained: packed[:verified_outcomes])
                 [approved, closed]
               end
-              private_class_method :fitting_measurements
 
-              def admitted_rows(rows:, offered:, retained:, skip: 0)
+              def admitted_rows(rows:, offered:, retained:, skip: 0, **)
                 remaining = Array(retained).tally
                 rows.each_with_index.filter_map do |row, index|
                   visible = offered.fetch(index)
@@ -158,7 +157,6 @@ module Legion
                   row if index >= skip
                 end
               end
-              private_class_method :admitted_rows
 
               # Generate a narrative summary of the dream cycle for the journal.
               # Returns a markdown string.
@@ -239,7 +237,9 @@ module Legion
                 lines = text.lines.map(&:strip).reject(&:empty?)
                 return :summary_bytes if lines.any? { |line| line.bytesize > limits[:summary_bytes] }
 
-                return :summary_format unless lines.all? { |line| SUMMARY_LINE.match?(line) }
+                unless lines.all? { |line| Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnhancer::SUMMARY_LINE.match?(line) }
+                  return :summary_format
+                end
 
                 summaries = lines.map { |line| compaction_summary(line: line) }.uniq
                 return :unusable_summary if summaries.include?(nil)
@@ -249,11 +249,10 @@ module Legion
                 log.debug { "action=compact_dreams status=accepted lines=#{lines.size} distinct_summaries=#{summaries.size}" }
                 summaries
               end
-              private_class_method :parse_compaction_response
 
               # Older files preserve the model's spacing around the first pipe.
               def compaction_summary(line:, **)
-                match = line.match(SUMMARY_LINE)
+                match = line.match(Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnhancer::SUMMARY_LINE)
                 return unless match
 
                 text = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.historical_excerpt(text: match[2], limit: nil)
@@ -274,8 +273,8 @@ module Legion
 
               # --- Private helpers ---
 
-              def request_options(operation:)
-                options = { system: DREAM_SYSTEM_PROMPT, debate: false, tools: [], tool_choice: { mode: :none } }
+              def request_options(operation:, **)
+                options = { system: Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnhancer::DREAM_SYSTEM_PROMPT, debate: false, tools: [], tool_choice: { mode: :none } }
                 if %i[synthesize_agenda narrate_journal].include?(operation)
                   limit = Legion::Extensions::Agentic::Imagination.settings[:dream][:context][:max_output_tokens]
                   unless limit.nil?
@@ -295,9 +294,8 @@ module Legion
                 }
                 options
               end
-              private_class_method :request_options
 
-              def response_text(response:, operation:, started:)
+              def response_text(response:, operation:, started:, **)
                 # A partial reply may already contain a valid ITEM or CHECK.
                 # Only a completed assistant turn can advance a dream.
                 return unless response.is_a?(Legion::LLM::Inference::Response)
@@ -317,7 +315,6 @@ module Legion
                   log.warn { "action=#{operation} status=rejected reason=no_completed_text elapsed_ms=#{elapsed}" }
                 end
               end
-              private_class_method :response_text
 
               def build_contradiction_prompt(trace_a:, trace_b:, strategy:, **)
                 limits = Legion::Extensions::Agentic::Imagination.settings[:dream][:context]
@@ -348,7 +345,6 @@ module Legion
                   REASONING: <one paragraph explanation>
                 PROMPT
               end
-              private_class_method :build_contradiction_prompt
 
               def parse_contradiction_response(text, trace_a, trace_b, **)
                 verdict_match = text.match(/^\s*VERDICT:\s*(WINNER_A|WINNER_B|UNRESOLVABLE)\s*$/i)
@@ -372,9 +368,8 @@ module Legion
                     reasoning:  reasoning }
                 end
               end
-              private_class_method :parse_contradiction_response
 
-              def build_agenda_prompt(inputs:, limit:, include_journal:)
+              def build_agenda_prompt(inputs:, limit:, include_journal:, **)
                 journal = if include_journal
                             <<~PROMPT
                               After the final ITEM line, begin a separate paragraph with REFLECTION:
@@ -395,9 +390,8 @@ module Legion
                   #{prompt_data(data: inputs)}
                 PROMPT
               end
-              private_class_method :build_agenda_prompt
 
-              def parse_agenda_response(text, limit:)
+              def parse_agenda_response(text, limit:, **)
                 items = []
                 text.each_line do |line|
                   # Some providers omit ITEM and the first delimiter.
@@ -425,7 +419,6 @@ module Legion
                 end
                 items.empty? ? nil : items
               end
-              private_class_method :parse_agenda_response
 
               def build_journal_prompt(_results, phase_data)
                 if phase_data[:workflow_reviews]
@@ -452,9 +445,8 @@ module Legion
                   #{prompt_data(data: phase_data)}
                 PROMPT
               end
-              private_class_method :build_journal_prompt
 
-              def current_evidence(data:)
+              def current_evidence(data:, **)
                 return { workflow_reviews: data.fetch(:workflow_reviews) } if data[:workflow_reviews]
 
                 observations = Array(data.fetch(:evidence, data[:unresolved_traces])).filter_map do |trace|
@@ -478,9 +470,8 @@ module Legion
                   proposed_checks:   proposals
                 }
               end
-              private_class_method :current_evidence
 
-              def prompt_data(data:)
+              def prompt_data(data:, **)
                 policy = Legion::Extensions::Agentic::Imagination.settings[:dream][:context]
                 conflicts = Array(data[:contradictions]).map { |c| c.slice(:domain, :resolution, :reasoning) }
                 groups = current_evidence(data: data).merge(
@@ -503,7 +494,6 @@ module Legion
                 end
                 payload
               end
-              private_class_method :prompt_data
             end
           end
         end

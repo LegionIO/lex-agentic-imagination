@@ -49,7 +49,9 @@ module Legion
               end
 
               def reality_test!(test_type)
-                raise ArgumentError, "unknown test type: #{test_type}" unless Constants::REALITY_TEST_TYPES.include?(test_type)
+                unless Legion::Extensions::Agentic::Imagination::Lucidity::Helpers::Constants::REALITY_TEST_TYPES.include?(test_type)
+                  raise ArgumentError, "unknown test type: #{test_type}"
+                end
 
                 result = perform_reality_test(test_type)
                 @reality_tests_performed << {
@@ -82,7 +84,7 @@ module Legion
 
               def destabilize!(amount)
                 @stability = (@stability - amount.clamp(0.0, 1.0)).clamp(0.0, 1.0)
-                @lucidity_level = (@lucidity_level - Constants::LUCIDITY_DECAY).clamp(0.0, 1.0)
+                @lucidity_level = (@lucidity_level - Legion::Extensions::Agentic::Imagination::Lucidity::Helpers::Constants::LUCIDITY_DECAY).clamp(0.0, 1.0)
                 @awareness = @lucidity_level > 0.0
                 { stability: @stability, lucidity_level: @lucidity_level }
               end
@@ -102,10 +104,8 @@ module Legion
                 (end_time - @started_at).round(10)
               end
 
-              private
-
               def perform_reality_test(test_type)
-                false_awakening = rand < Constants::FALSE_AWAKENING_CHANCE
+                false_awakening = rand < Legion::Extensions::Agentic::Imagination::Lucidity::Helpers::Constants::FALSE_AWAKENING_CHANCE
 
                 return { outcome: :failed, lucidity_delta: 0.0, false_awakening: true } if false_awakening
 

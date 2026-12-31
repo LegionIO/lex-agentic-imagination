@@ -10,7 +10,7 @@ module Legion
           class Client
             include Legion::Extensions::Agentic::Imagination::Dream::Runners::DreamCycle
 
-            attr_reader :dream_store
+            attr_reader :dream_store, :memory, :identity, :emotion, :phase_data
 
             def initialize(memory: nil, identity: nil, emotion: nil, **)
               @memory      = memory   || (if defined?(Legion::Extensions::Agentic::Memory::Trace::Client)
@@ -25,10 +25,6 @@ module Legion
               @dream_store = Legion::Extensions::Agentic::Imagination::Dream::Helpers::DreamStore.new
               @phase_data  = {}
             end
-
-            private
-
-            attr_reader :memory, :identity, :emotion, :phase_data
           end
         end
       end

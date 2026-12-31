@@ -7,11 +7,11 @@ module Legion
         module Aurora
           module Helpers
             class SpectralBand
-              include Constants
+              include Legion::Extensions::Agentic::Imagination::Aurora::Helpers::Constants
 
               attr_reader :id, :aurora_type, :events
 
-              def initialize(aurora_type:)
+              def initialize(aurora_type:, **)
                 @id          = SecureRandom.uuid
                 @aurora_type = aurora_type
                 @events      = []
@@ -36,11 +36,11 @@ module Legion
               end
 
               def dominant_color
-                return SPECTRAL_COLORS.first if @events.empty?
+                return Legion::Extensions::Agentic::Imagination::Aurora::Helpers::Constants::SPECTRAL_COLORS.first if @events.empty?
 
                 color_counts = Hash.new(0)
                 @events.each { |e| color_counts[e.spectral_color] += 1 }
-                color_counts.max_by { |_, count| count }&.first || SPECTRAL_COLORS.first
+                color_counts.max_by { |_, count| count }&.first || Legion::Extensions::Agentic::Imagination::Aurora::Helpers::Constants::SPECTRAL_COLORS.first
               end
 
               def active?

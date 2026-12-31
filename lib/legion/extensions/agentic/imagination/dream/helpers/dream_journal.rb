@@ -20,7 +20,7 @@ module Legion
               extend Legion::Logging::Helper
               extend Legion::JSON::Helper
 
-              module_function
+              extend self
 
               # Scope the file names by instance and Memory partition. A legacy
               # journal has no trustworthy scope and is never sent to a model.
@@ -77,11 +77,10 @@ module Legion
                 [scope, Digest::SHA256.hexdigest(json_dump([alternate, partition]))]
               end
 
-              def journal_files(directory:, scopes:)
+              def journal_files(directory:, scopes:, **)
                 pattern = /\Adream-\d{4}-\d\d-\d\d_\d{6}_\d{9}-#{Regexp.union(scopes)}\.md\z/
                 Dir.each_child(directory).lazy.select { |name| name.valid_encoding? && pattern.match?(name) }
               end
-              private_class_method :journal_files
 
               # Read only the evidence header of earlier journals. Keep just
               # the most recent matching time for each requested digest.
@@ -113,13 +112,12 @@ module Legion
                 matches
               end
 
-              def matching_signatures(path:, signatures:)
+              def matching_signatures(path:, signatures:, **)
                 return [] unless File.lstat(path).file?
 
                 keys = File.open(path, File::RDONLY | File::NOFOLLOW) { |file| read_signatures(file: file) }
                 Array(keys).select { |key| signatures.include?(key) }
               end
-              private_class_method :matching_signatures
 
               def pending(scope:, cursor:, limit:, recheck: false, keys: nil,
                           source_bytes: Legion::Extensions::Agentic::Imagination.settings[:dream][:compaction][:source_bytes], **)
@@ -143,7 +141,7 @@ module Legion
 
               # Fixed-width filenames sort chronologically. Only names within
               # the same microsecond need the digest tie-breaker used by cursors.
-              def pending_entries(directory:, scope:, cursor:)
+              def pending_entries(directory:, scope:, cursor:, **)
                 pattern = /\Adream-(\d{4}-\d\d-\d\d_\d{6}_\d{6})\d{3}-#{Regexp.escape(scope)}\.md\z/
                 lower = cursor&.sub(/\A(\d{4})(\d\d)(\d\d)_(\d{6})_(\d{6})-.+\z/, 'dream-\1-\2-\3_\4_\5')
                 names = Dir.each_child(directory).select { |name| (!lower || name >= lower) && name.valid_encoding? && pattern.match?(name) }
@@ -155,10 +153,9 @@ module Legion
                   end.sort_by!(&:first)
                 end
               end
-              private_class_method :pending_entries
 
               # The writer may have selected more traces under an earlier policy.
-              def read_signatures(file:)
+              def read_signatures(file:, **)
                 return unless file.gets(96)&.start_with?('# Dream Cycle')
 
                 header = file.gets
@@ -170,7 +167,6 @@ module Legion
                 signatures = match[1].split(',', -1)
                 signatures if signatures.all? { |signature| signature.size == 64 }
               end
-              private_class_method :read_signatures
 
               def read_entry(path:, narrative_bytes:, **)
                 return unless File.lstat(path).file?
@@ -197,7 +193,6 @@ module Legion
                   entry
                 end
               end
-              private_class_method :read_entry
 
               def write_entry(results:, phase_data:, **)
                 dream = Legion::Extensions::Agentic::Imagination.settings[:dream]
@@ -454,10 +449,9 @@ module Legion
                 end
               end
 
-              def validate_item_size!(limit:)
+              def validate_item_size!(limit:, **)
                 raise ArgumentError, 'invalid dream.journal_item_bytes' unless limit.is_a?(Integer) && limit.positive?
               end
-              private_class_method :validate_item_size!
 
               def agenda_text(content:, **)
                 limit = Legion::Extensions::Agentic::Imagination.settings[:dream][:journal_item_bytes]
@@ -487,12 +481,6 @@ module Legion
                 end
                 text
               end
-
-              private_class_method :section_narrative, :section_memory_audit, :section_association_walk,
-                                   :section_contradiction_resolution, :section_identity_entropy,
-                                   :section_agenda, :section_consolidation, :section_knowledge_promotion,
-                                   :section_summary, :section_review, :format_resolutions, :extract_payload,
-                                   :agenda_text
             end
           end
         end

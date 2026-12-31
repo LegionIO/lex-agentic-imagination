@@ -19,8 +19,6 @@ module Legion
               @active = Concurrent::Map.new
 
               class << self
-                private
-
                 attr_reader :active
               end
 
@@ -125,8 +123,6 @@ module Legion
                 @contradictions.clear
                 @entropy_history.clear
               end
-
-              private
 
               def trim_agenda!
                 excess = @agenda.size - Legion::Extensions::Agentic::Imagination.settings[:dream][:agenda_max_items]

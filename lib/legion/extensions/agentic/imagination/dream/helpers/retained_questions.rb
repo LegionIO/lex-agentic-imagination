@@ -74,9 +74,7 @@ module Legion
                 [notes.empty? ? '' : "-q#{@serial}", notes]
               end
 
-              private
-
-              def read(path:, completed:)
+              def read(path:, completed:, **)
                 return unless File.lstat(path).file?
 
                 File.open(path, File::RDONLY | File::NOFOLLOW) do |file|
@@ -94,7 +92,7 @@ module Legion
                 end
               end
 
-              def read_hold(line:)
+              def read_hold(line:, **)
                 record = /\A<!-- held-question (\d{8}_\d{6}_\d{6}-[a-f0-9]{64}) ([a-f0-9]{64}) (source_bytes|prompt_bytes) (\d+) (\d+) -->\z/.match(line)
                 return unless record
 

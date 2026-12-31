@@ -8,7 +8,7 @@ module Legion
           module Helpers
             module Constants
               LLM_AGENDA_ITEM_TYPES = %i[unresolved surfacing curious corrective].freeze
-              AGENDA_ITEM_TYPES = [*LLM_AGENDA_ITEM_TYPES, :architectural_gap].freeze
+              AGENDA_ITEM_TYPES = [*Legion::Extensions::Agentic::Imagination::Dream::Helpers::Constants::LLM_AGENDA_ITEM_TYPES, :architectural_gap].freeze
 
               DREAM_CYCLE_PHASES = %i[
                 memory_audit

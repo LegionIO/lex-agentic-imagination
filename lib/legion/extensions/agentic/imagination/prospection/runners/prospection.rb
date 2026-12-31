@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'legion/logging/helper'
+require 'legion/extensions/agentic/imagination/prospection/helpers/forecasting'
 
 module Legion
   module Extensions
@@ -10,6 +11,10 @@ module Legion
           module Runners
             module Prospection
               include Legion::Logging::Helper
+
+              extend self
+
+              include Legion::Extensions::Agentic::Imagination::Prospection::Helpers::Forecasting
               include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers, false) &&
                                                           Legion::Extensions::Helpers.const_defined?(:Lex, false)
 
@@ -23,7 +28,7 @@ module Legion
                   predicted_arousal: predicted_arousal,
                   confidence:        confidence
                 )
-                log.debug do
+                log.info do
                   "[prospection] imagine: domain=#{domain} horizon=#{time_horizon}d " \
                     "valence=#{predicted_valence.round(3)} label=#{scenario.label}"
                 end
@@ -46,10 +51,10 @@ module Legion
                   actual_arousal: actual_arousal
                 )
                 unless scenario
-                  log.debug { "[prospection] resolve: id=#{scenario_id} not_found_or_already_resolved" }
+                  log.info { "[prospection] resolve: id=#{scenario_id} not_found_or_already_resolved" }
                   return { success: false, reason: :not_found }
                 end
-                log.debug do
+                log.info do
                   "[prospection] resolve: id=#{scenario_id} domain=#{scenario.domain} " \
                     "error=#{scenario.forecast_error&.round(3)}"
                 end
@@ -104,7 +109,7 @@ module Legion
               def update_prospection(**)
                 prospection_engine.decay_all
                 stats = prospection_engine.to_h
-                log.debug do
+                log.info do
                   "[prospection] tick: scenarios=#{stats[:scenario_count]} " \
                     "domains=#{stats[:domain_count]} history=#{stats[:history_size]}"
                 end
@@ -118,12 +123,6 @@ module Legion
                     "domains=#{stats[:domain_count]}"
                 end
                 { success: true, stats: stats }
-              end
-
-              private
-
-              def prospection_engine
-                @prospection_engine ||= Legion::Extensions::Agentic::Imagination::Prospection::Helpers::ProspectionEngine.new
               end
             end
           end

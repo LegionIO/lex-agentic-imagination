@@ -17,8 +17,8 @@ module Legion
                 @eruption_history = []
               end
 
-              def create_magma(magma_type:, domain:, content:, source:, pressure: 0.0)
-                magma = Magma.new(
+              def create_magma(magma_type:, domain:, content:, source:, pressure: 0.0, **)
+                magma = Legion::Extensions::Agentic::Imagination::Volcano::Helpers::Magma.new(
                   magma_type: magma_type,
                   domain:     domain,
                   content:    content,
@@ -29,10 +29,13 @@ module Legion
                 magma
               end
 
-              def create_chamber(name:, temperature: 0.5, structural_integrity: 1.0)
-                raise ArgumentError, "chamber limit of #{Constants::MAX_CHAMBERS} reached" if @chambers.size >= Constants::MAX_CHAMBERS
+              def create_chamber(name:, temperature: 0.5, structural_integrity: 1.0, **)
+                if @chambers.size >= Legion::Extensions::Agentic::Imagination::Volcano::Helpers::Constants::MAX_CHAMBERS
+                  raise ArgumentError,
+                        "chamber limit of #{Legion::Extensions::Agentic::Imagination::Volcano::Helpers::Constants::MAX_CHAMBERS} reached"
+                end
 
-                chamber = Chamber.new(
+                chamber = Legion::Extensions::Agentic::Imagination::Volcano::Helpers::Chamber.new(
                   name:                 name,
                   temperature:          temperature,
                   structural_integrity: structural_integrity
@@ -41,7 +44,7 @@ module Legion
                 chamber
               end
 
-              def pressurize_magma(magma_id:, rate: Constants::PRESSURE_RATE)
+              def pressurize_magma(magma_id:, rate: Legion::Extensions::Agentic::Imagination::Volcano::Helpers::Constants::PRESSURE_RATE, **)
                 magma = @magma_registry.fetch(magma_id, nil)
                 return nil unless magma
 
@@ -49,7 +52,7 @@ module Legion
                 magma
               end
 
-              def trigger_eruption(chamber_id:)
+              def trigger_eruption(chamber_id:, **)
                 chamber = @chambers.fetch(chamber_id, nil)
                 return { erupted: false, reason: :chamber_not_found } unless chamber
 
@@ -61,7 +64,7 @@ module Legion
                 result
               end
 
-              def cool_all!(rate: Constants::COOLDOWN_RATE)
+              def cool_all!(rate: Legion::Extensions::Agentic::Imagination::Volcano::Helpers::Constants::COOLDOWN_RATE, **)
                 cooled = 0
                 @magma_registry.each_value do |magma|
                   next if magma.dormant?
@@ -89,7 +92,9 @@ module Legion
                   total_magma:       @magma_registry.size,
                   critical_count:    critical_magma.size,
                   average_pressure:  avg_pressure.round(10),
-                  pressure_label:    Constants.label_for(Constants::PRESSURE_LABELS, avg_pressure),
+                  pressure_label:    Legion::Extensions::Agentic::Imagination::Volcano::Helpers::Constants.label_for(
+                    Legion::Extensions::Agentic::Imagination::Volcano::Helpers::Constants::PRESSURE_LABELS, avg_pressure
+                  ),
                   volatile_chambers: @chambers.values.count(&:volatile?),
                   eruption_count:    @eruption_history.size,
                   chambers:          chambers_data

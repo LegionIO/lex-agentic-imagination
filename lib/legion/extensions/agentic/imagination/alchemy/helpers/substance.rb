@@ -12,29 +12,29 @@ module Legion
               attr_accessor :purity, :potency
 
               def initialize(element_type:, domain:, content:,
-                             purity: nil, potency: nil)
+                             purity: nil, potency: nil, **)
                 validate_type!(element_type)
                 assign_core(element_type, domain, content)
                 assign_metadata(purity, potency)
               end
 
               def advance_stage!
-                idx = Constants::STAGES.index(@stage)
-                return self if idx >= Constants::STAGES.size - 1
+                idx = Legion::Extensions::Agentic::Imagination::Alchemy::Helpers::Constants::STAGES.index(@stage)
+                return self if idx >= Legion::Extensions::Agentic::Imagination::Alchemy::Helpers::Constants::STAGES.size - 1
 
-                @stage = Constants::STAGES[idx + 1]
-                @purity = (@purity + Constants::TRANSMUTATION_RATE).clamp(0.0, 1.0).round(10)
+                @stage = Legion::Extensions::Agentic::Imagination::Alchemy::Helpers::Constants::STAGES[idx + 1]
+                @purity = (@purity + Legion::Extensions::Agentic::Imagination::Alchemy::Helpers::Constants::TRANSMUTATION_RATE).clamp(0.0, 1.0).round(10)
                 @transmutation_count += 1
                 self
               end
 
-              def decay!(rate: Constants::SUBSTANCE_DECAY)
+              def decay!(rate: Legion::Extensions::Agentic::Imagination::Alchemy::Helpers::Constants::SUBSTANCE_DECAY, **)
                 @potency = (@potency - rate.abs).clamp(0.0, 1.0).round(10)
                 self
               end
 
-              def catalyze!(multiplier: Constants::CATALYST_MULTIPLIER)
-                boost = Constants::TRANSMUTATION_RATE * multiplier
+              def catalyze!(multiplier: Legion::Extensions::Agentic::Imagination::Alchemy::Helpers::Constants::CATALYST_MULTIPLIER, **)
+                boost = Legion::Extensions::Agentic::Imagination::Alchemy::Helpers::Constants::TRANSMUTATION_RATE * multiplier
                 @purity = (@purity + boost).clamp(0.0, 1.0).round(10)
                 @potency = (@potency + (boost * 0.5)).clamp(0.0, 1.0).round(10)
                 @transmutation_count += 1
@@ -54,15 +54,19 @@ module Legion
               end
 
               def purity_label
-                Constants.label_for(Constants::PURITY_LABELS, @purity)
+                Legion::Extensions::Agentic::Imagination::Alchemy::Helpers::Constants.label_for(
+                  Legion::Extensions::Agentic::Imagination::Alchemy::Helpers::Constants::PURITY_LABELS, @purity
+                )
               end
 
               def potency_label
-                Constants.label_for(Constants::POTENCY_LABELS, @potency)
+                Legion::Extensions::Agentic::Imagination::Alchemy::Helpers::Constants.label_for(
+                  Legion::Extensions::Agentic::Imagination::Alchemy::Helpers::Constants::POTENCY_LABELS, @potency
+                )
               end
 
               def stage_label
-                Constants::STAGE_LABELS.fetch(@stage, 'unknown')
+                Legion::Extensions::Agentic::Imagination::Alchemy::Helpers::Constants::STAGE_LABELS.fetch(@stage, 'unknown')
               end
 
               def to_h
@@ -85,8 +89,6 @@ module Legion
                 }
               end
 
-              private
-
               def assign_core(element_type, domain, content)
                 @id           = SecureRandom.uuid
                 @element_type = element_type.to_sym
@@ -103,11 +105,11 @@ module Legion
               end
 
               def validate_type!(val)
-                return if Constants::ELEMENT_TYPES.include?(val.to_sym)
+                return if Legion::Extensions::Agentic::Imagination::Alchemy::Helpers::Constants::ELEMENT_TYPES.include?(val.to_sym)
 
                 raise ArgumentError,
                       "unknown element type: #{val.inspect}; " \
-                      "must be one of #{Constants::ELEMENT_TYPES.inspect}"
+                      "must be one of #{Legion::Extensions::Agentic::Imagination::Alchemy::Helpers::Constants::ELEMENT_TYPES.inspect}"
               end
             end
           end

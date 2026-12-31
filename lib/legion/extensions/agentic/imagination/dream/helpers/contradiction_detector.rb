@@ -16,7 +16,7 @@ module Legion
 
               SCANNABLE_TYPES = %i[trust semantic].freeze
 
-              module_function
+              extend self
 
               def detect(store:, reviewed: nil, **)
                 config = Legion::Extensions::Agentic::Imagination.settings[:dream]
@@ -24,7 +24,7 @@ module Legion
                 raise ArgumentError, 'invalid dream contradiction_pair_limit' unless limit.is_a?(Integer) && limit >= 0
                 return [] if limit.zero?
 
-                traces = SCANNABLE_TYPES.flat_map { |type| store.traces_by_type(type: type) }
+                traces = Legion::Extensions::Agentic::Imagination::Dream::Helpers::ContradictionDetector::SCANNABLE_TYPES.flat_map { |type| store.traces_by_type(type: type) }
                 domain_groups = eligible_groups(traces: traces, threshold: config[:contradiction_valence_threshold])
 
                 contradictions = []
@@ -51,7 +51,7 @@ module Legion
                 contradictions
               end
 
-              def eligible_groups(traces:, threshold:)
+              def eligible_groups(traces:, threshold:, **)
                 groups = Hash.new { |h, tag| h[tag] = [] }
                 traces.each do |trace|
                   next if trace[:emotional_valence].abs < threshold
@@ -61,7 +61,6 @@ module Legion
                 end
                 groups
               end
-              private_class_method :eligible_groups
 
               def resolve(trace_ids:, store:, strategy: Legion::Extensions::Agentic::Imagination.settings[:dream][:contradiction_resolution_strategy],
                           verdict: nil, **)
@@ -108,7 +107,6 @@ module Legion
                 weight = Legion::Extensions::Agentic::Imagination.settings[:dream][:contradiction_recency_weights][key]
                 (recency * weight) + (intensity * (1.0 - weight))
               end
-              private_class_method :resolution_score
             end
           end
         end

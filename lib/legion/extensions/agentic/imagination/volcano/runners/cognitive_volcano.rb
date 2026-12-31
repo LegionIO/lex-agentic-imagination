@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'legion/logging/helper'
+require 'legion/extensions/agentic/imagination/volcano/helpers/eruption'
 
 module Legion
   module Extensions
@@ -10,6 +11,8 @@ module Legion
           module Runners
             module CognitiveVolcano
               include Legion::Logging::Helper
+              include Legion::Extensions::Agentic::Imagination::Volcano::Helpers::Eruption
+
               extend self
 
               include Legion::Extensions::Helpers::Lex if defined?(Legion::Extensions::Helpers::Lex)
@@ -27,7 +30,7 @@ module Legion
                   pressure:   pressure
                 )
 
-                log.debug do
+                log.info do
                   "[cognitive_volcano] created magma type=#{magma_type} domain=#{domain} " \
                     "pressure=#{magma.pressure.round(2)} id=#{magma.magma_id[0..7]}"
                 end
@@ -45,7 +48,7 @@ module Legion
                   structural_integrity: structural_integrity
                 )
 
-                log.debug { "[cognitive_volcano] created chamber name=#{name} id=#{chamber.chamber_id[0..7]}" }
+                log.info { "[cognitive_volcano] created chamber name=#{name} id=#{chamber.chamber_id[0..7]}" }
 
                 { success: true, chamber: chamber.to_h }
               rescue ArgumentError => e
@@ -56,11 +59,11 @@ module Legion
               def pressurize(magma_id:, rate: Legion::Extensions::Agentic::Imagination::Volcano::Helpers::Constants::PRESSURE_RATE, engine: nil, **)
                 magma = resolve_engine(engine).pressurize_magma(magma_id: magma_id, rate: rate)
                 unless magma
-                  log.debug { 'action=pressurize status=skipped reason=magma_not_found' }
+                  log.info { 'action=pressurize status=skipped reason=magma_not_found' }
                   return { success: false, error: :magma_not_found, magma_id: magma_id }
                 end
 
-                log.debug do
+                log.info do
                   "[cognitive_volcano] pressurized magma=#{magma_id[0..7]} " \
                     "pressure=#{magma.pressure.round(2)} critical=#{magma.critical?}"
                 end
@@ -106,16 +109,6 @@ module Legion
               rescue ArgumentError => e
                 handle_exception(e, level: :warn, operation: :pressure_status)
                 { success: false, error: e.message }
-              end
-
-              private
-
-              def resolve_engine(engine)
-                engine || volcano_engine
-              end
-
-              def volcano_engine
-                @volcano_engine ||= Legion::Extensions::Agentic::Imagination::Volcano::Helpers::VolcanoEngine.new
               end
             end
           end

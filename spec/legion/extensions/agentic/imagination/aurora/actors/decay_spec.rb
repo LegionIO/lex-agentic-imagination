@@ -1,15 +1,5 @@
 # frozen_string_literal: true
 
-module Legion
-  module Extensions
-    module Actors
-      class Every # rubocop:disable Lint/EmptyClass
-      end
-    end
-  end
-end
-$LOADED_FEATURES << 'legion/extensions/actors/every'
-
 require 'legion/extensions/agentic/imagination/aurora/actors/decay'
 
 RSpec.describe Legion::Extensions::Agentic::Imagination::Aurora::Actor::Decay do

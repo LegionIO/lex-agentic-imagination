@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'legion/logging/helper'
+require 'legion/extensions/agentic/imagination/lucidity/helpers/dream_awareness'
 
 module Legion
   module Extensions
@@ -10,12 +11,14 @@ module Legion
           module Runners
             module CognitiveLucidity
               include Legion::Logging::Helper
+              include Legion::Extensions::Agentic::Imagination::Lucidity::Helpers::DreamAwareness
+
               extend self
 
               def begin_dream(theme:, content:, engine: nil, **)
                 eng = engine || default_engine
                 result = eng.begin_dream(theme: theme, content: content, **)
-                log.debug { "[cognitive_lucidity] begin_dream theme=#{theme} id=#{result[:dream_id]}" }
+                log.info { "[cognitive_lucidity] begin_dream id=#{result[:dream_id]}" }
                 result.merge(success: true)
               rescue ArgumentError => e
                 handle_exception(e, level: :warn, operation: :begin_dream)
@@ -25,7 +28,7 @@ module Legion
               def reality_test(dream_id:, test_type:, engine: nil, **)
                 eng = engine || default_engine
                 result = eng.reality_test(dream_id: dream_id, test_type: test_type)
-                log.debug do
+                log.info do
                   "[cognitive_lucidity] reality_test dream_id=#{dream_id} " \
                     "test=#{test_type} outcome=#{result[:outcome]}"
                 end
@@ -38,9 +41,9 @@ module Legion
               def steer_dream(dream_id:, direction:, engine: nil, **)
                 eng = engine || default_engine
                 result = eng.steer_dream(dream_id: dream_id, direction: direction)
-                log.debug do
+                log.info do
                   "[cognitive_lucidity] steer_dream dream_id=#{dream_id} " \
-                    "direction=#{direction} success=#{result[:success]}"
+                    "success=#{result[:success]}"
                 end
                 result
               rescue ArgumentError => e
@@ -51,7 +54,7 @@ module Legion
               def end_dream(dream_id:, insights: [], engine: nil, **)
                 eng = engine || default_engine
                 result = eng.end_dream(dream_id: dream_id, insights: insights)
-                log.debug do
+                log.info do
                   "[cognitive_lucidity] end_dream dream_id=#{dream_id} " \
                     "lucidity=#{result[:lucidity_achieved]}"
                 end
@@ -95,12 +98,6 @@ module Legion
               end
 
               include Legion::Extensions::Helpers::Lex if defined?(Legion::Extensions::Helpers::Lex)
-
-              private
-
-              def default_engine
-                @default_engine ||= Legion::Extensions::Agentic::Imagination::Lucidity::Helpers::LucidityEngine.new
-              end
             end
           end
         end

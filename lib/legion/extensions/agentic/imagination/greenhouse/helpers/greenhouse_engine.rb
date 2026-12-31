@@ -7,18 +7,20 @@ module Legion
         module Greenhouse
           module Helpers
             class GreenhouseEngine
-              include Constants
+              include Legion::Extensions::Agentic::Imagination::Greenhouse::Helpers::Constants
 
               attr_reader :greenhouse
 
-              def initialize(greenhouse: nil)
-                @greenhouse = greenhouse || Greenhouse.new
+              def initialize(greenhouse: nil, **)
+                @greenhouse = greenhouse || Legion::Extensions::Agentic::Imagination::Greenhouse::Helpers::Greenhouse.new
               end
 
-              def create_plant(plant_type:, domain:, content:, growth_stage: :seed, health: 0.5)
-                raise ArgumentError, "unknown plant_type: #{plant_type.inspect}" unless Constants::PLANT_TYPES.include?(plant_type)
+              def create_plant(plant_type:, domain:, content:, growth_stage: :seed, health: 0.5, **)
+                unless Legion::Extensions::Agentic::Imagination::Greenhouse::Helpers::Constants::PLANT_TYPES.include?(plant_type)
+                  raise ArgumentError, "unknown plant_type: #{plant_type.inspect}"
+                end
 
-                Seedling.new(
+                Legion::Extensions::Agentic::Imagination::Greenhouse::Helpers::Seedling.new(
                   plant_type:   plant_type,
                   domain:       domain,
                   content:      content,
@@ -41,7 +43,7 @@ module Legion
 
               def grow_all!
                 conditions = current_conditions
-                rate       = Constants::GROWTH_RATE.fetch(@greenhouse.season, 1.0)
+                rate       = Legion::Extensions::Agentic::Imagination::Greenhouse::Helpers::Constants::GROWTH_RATE.fetch(@greenhouse.season, 1.0)
                 grew_count = 0
                 results    = []
 
@@ -86,7 +88,7 @@ module Legion
               end
 
               def greenhouse_report
-                plants_by_stage = Constants::GROWTH_STAGES.to_h do |stage|
+                plants_by_stage = Legion::Extensions::Agentic::Imagination::Greenhouse::Helpers::Constants::GROWTH_STAGES.to_h do |stage|
                   [stage, @greenhouse.plants.count { |p| p.growth_stage == stage }]
                 end
 
@@ -102,8 +104,6 @@ module Legion
                   cycles:          @greenhouse.cycles_completed
                 }
               end
-
-              private
 
               def current_conditions
                 {

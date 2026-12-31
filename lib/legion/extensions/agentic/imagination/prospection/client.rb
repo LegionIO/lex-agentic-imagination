@@ -11,12 +11,12 @@ module Legion
       module Imagination
         module Prospection
           class Client
-            include Runners::Prospection
+            include Legion::Extensions::Agentic::Imagination::Prospection::Runners::Prospection
 
             attr_reader :prospection_engine
 
             def initialize(prospection_engine: nil, **)
-              @prospection_engine = prospection_engine || Helpers::ProspectionEngine.new
+              @prospection_engine = prospection_engine || Legion::Extensions::Agentic::Imagination::Prospection::Helpers::ProspectionEngine.new
             end
           end
         end

@@ -12,7 +12,7 @@ module Legion
             module Agenda
               extend Legion::Logging::Helper
 
-              module_function
+              extend self
 
               def build_from_phases(unresolved_traces: [], contradictions: [], walk_results: [], entropy: {}, **)
                 now   = Time.now.utc

@@ -7,7 +7,7 @@ module Legion
         module EmbodiedSimulation
           module Helpers
             class SimulationEngine
-              include Constants
+              include Legion::Extensions::Agentic::Imagination::EmbodiedSimulation::Helpers::Constants
 
               attr_reader :simulations, :history, :calibration
 
@@ -18,13 +18,14 @@ module Legion
                 @calibration = 0.5
               end
 
-              def create_simulation(simulation_type:, domain:, initial_state:, fidelity: DEFAULT_FIDELITY)
-                return nil unless SIMULATION_TYPES.include?(simulation_type)
-                return nil if @simulations.size >= MAX_SIMULATIONS
+              def create_simulation(simulation_type:, domain:, initial_state:,
+                                    fidelity: Legion::Extensions::Agentic::Imagination::EmbodiedSimulation::Helpers::Constants::DEFAULT_FIDELITY, **)
+                return nil unless Legion::Extensions::Agentic::Imagination::EmbodiedSimulation::Helpers::Constants::SIMULATION_TYPES.include?(simulation_type)
+                return nil if @simulations.size >= Legion::Extensions::Agentic::Imagination::EmbodiedSimulation::Helpers::Constants::MAX_SIMULATIONS
 
                 @counter += 1
                 sim_id = :"sim_#{@counter}"
-                sim = Simulation.new(
+                sim = Legion::Extensions::Agentic::Imagination::EmbodiedSimulation::Helpers::Simulation.new(
                   id: sim_id, simulation_type: simulation_type,
                   domain: domain, initial_state: initial_state, fidelity: fidelity
                 )
@@ -32,7 +33,9 @@ module Legion
                 sim
               end
 
-              def add_step(sim_id:, action:, expected_state:, confidence: DEFAULT_FIDELITY, somatic_signal: 0.0)
+              def add_step(sim_id:, action:, expected_state:,
+                           confidence: Legion::Extensions::Agentic::Imagination::EmbodiedSimulation::Helpers::Constants::DEFAULT_FIDELITY,
+                           somatic_signal: 0.0, **)
                 sim = @simulations[sim_id]
                 return nil unless sim
 
@@ -40,7 +43,7 @@ module Legion
                              confidence: confidence, somatic_signal: somatic_signal)
               end
 
-              def complete_simulation(sim_id:, valence:)
+              def complete_simulation(sim_id:, valence:, **)
                 sim = @simulations[sim_id]
                 return nil unless sim
 
@@ -49,14 +52,14 @@ module Legion
                 result
               end
 
-              def abort_simulation(sim_id:)
+              def abort_simulation(sim_id:, **)
                 sim = @simulations[sim_id]
                 return nil unless sim
 
                 sim.abort_simulation
               end
 
-              def rehearse(domain:, action_sequence:, initial_state: {})
+              def rehearse(domain:, action_sequence:, initial_state: {}, **)
                 sim = create_simulation(
                   simulation_type: :action_rehearsal, domain: domain,
                   initial_state: initial_state
@@ -67,7 +70,7 @@ module Legion
                 sim
               end
 
-              def counterfactual(domain:, actual_outcome:, alternative_actions:, initial_state: {})
+              def counterfactual(domain:, actual_outcome:, alternative_actions:, initial_state: {}, **)
                 sim = create_simulation(
                   simulation_type: :counterfactual, domain: domain,
                   initial_state: initial_state.merge(actual_outcome: actual_outcome)
@@ -78,7 +81,7 @@ module Legion
                 sim
               end
 
-              def evaluate_simulation(sim_id:)
+              def evaluate_simulation(sim_id:, **)
                 sim = @simulations[sim_id]
                 return nil unless sim
 
@@ -92,7 +95,7 @@ module Legion
                 sims.sort_by { |s| -(s.aggregate_somatic + s.aggregate_confidence) }.map(&:to_h)
               end
 
-              def simulations_for(domain:)
+              def simulations_for(domain:, **)
                 @simulations.values.select { |s| s.domain == domain }.map(&:to_h)
               end
 
@@ -104,19 +107,19 @@ module Legion
                 @simulations.values.select(&:completed?).map(&:to_h)
               end
 
-              def calibrate(sim_id:, actual_valence:)
+              def calibrate(sim_id:, actual_valence:, **)
                 sim = @simulations[sim_id]
                 return nil unless sim&.completed?
 
                 match = sim.outcome_valence == actual_valence ? 1.0 : 0.0
-                @calibration += CALIBRATION_ALPHA * (match - @calibration)
+                @calibration += Legion::Extensions::Agentic::Imagination::EmbodiedSimulation::Helpers::Constants::CALIBRATION_ALPHA * (match - @calibration)
                 @calibration = @calibration.clamp(0.0, 1.0)
                 sim.fidelity_label
               end
 
               def decay_all
                 @simulations.each_value(&:decay_fidelity)
-                @simulations.reject! { |_, s| s.fidelity <= FIDELITY_FLOOR && s.completed? }
+                @simulations.reject! { |_, s| s.fidelity <= Legion::Extensions::Agentic::Imagination::EmbodiedSimulation::Helpers::Constants::FIDELITY_FLOOR && s.completed? }
               end
 
               def to_h
@@ -129,14 +132,12 @@ module Legion
                 }
               end
 
-              private
-
               def run_sequence(sim, actions)
                 actions.each_with_index do |act, _i|
                   sim.add_step(
                     action:         act[:action] || act,
                     expected_state: act[:expected_state] || {},
-                    confidence:     act[:confidence] || DEFAULT_FIDELITY,
+                    confidence:     act[:confidence] || Legion::Extensions::Agentic::Imagination::EmbodiedSimulation::Helpers::Constants::DEFAULT_FIDELITY,
                     somatic_signal: act[:somatic_signal] || 0.0
                   )
                 end
@@ -147,7 +148,7 @@ module Legion
                   id:      sim.id, type: sim.simulation_type, domain: sim.domain,
                   valence: sim.outcome_valence, steps: sim.step_count, at: Time.now.utc
                 }
-                @history.shift while @history.size > MAX_HISTORY
+                @history.shift while @history.size > Legion::Extensions::Agentic::Imagination::EmbodiedSimulation::Helpers::Constants::MAX_HISTORY
               end
 
               def build_evaluation(sim)

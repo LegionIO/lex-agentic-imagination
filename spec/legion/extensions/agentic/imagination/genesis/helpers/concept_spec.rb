@@ -57,6 +57,11 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Genesis::Helpers::Conce
       expect(described_class.new(**defaults).adoption_count).to eq(0)
     end
 
+    it 'keeps the adoption_count keyword while accepting unrelated context' do
+      concept = described_class.new(**defaults, adoption_count: 4, trace_context: 'fixture')
+      expect(concept.adoption_count).to eq(4)
+    end
+
     it 'defaults connections to empty array' do
       expect(described_class.new(**defaults).connections).to eq([])
     end

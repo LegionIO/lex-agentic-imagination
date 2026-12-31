@@ -101,8 +101,6 @@ module Legion
                 @figures[id]
               end
 
-              private
-
               def fetch_figure!(id)
                 @figures.fetch(id) { raise ArgumentError, "Figure not found: #{id}" }
               end

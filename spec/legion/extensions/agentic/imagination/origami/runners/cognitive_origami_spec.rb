@@ -6,7 +6,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Origami::Runners::Cogni
   let(:described_module) { described_class }
 
   # Helper to create a figure in the engine
-  def make_figure(engine, domain: 'logic', content: 'syllogism')
+  def make_figure(engine, domain: 'logic', content: 'syllogism', **)
     engine.create_figure(domain: domain, content: content)
   end
 

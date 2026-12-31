@@ -17,7 +17,7 @@ module Legion
 
               def add(idea)
                 @ideas << idea
-                @ideas.shift while @ideas.size > Constants::MAX_IDEAS
+                @ideas.shift while @ideas.size > Legion::Extensions::Agentic::Imagination::Creativity::Helpers::Constants::MAX_IDEAS
                 idea
               end
 
@@ -31,7 +31,7 @@ module Legion
                   sym = seed.to_sym
                   @seed_buffer << sym unless @seed_buffer.include?(sym)
                 end
-                @seed_buffer.shift while @seed_buffer.size > Constants::MAX_ACTIVE_SEEDS
+                @seed_buffer.shift while @seed_buffer.size > Legion::Extensions::Agentic::Imagination::Creativity::Helpers::Constants::MAX_ACTIVE_SEEDS
               end
 
               def emerge_ready
@@ -47,7 +47,7 @@ module Legion
                 @ideas.select { |i| i.state == state }
               end
 
-              def best_ideas(limit: 5)
+              def best_ideas(limit: 5, **)
                 @ideas
                   .select { |i| %i[emerged evaluated adopted].include?(i.state) }
                   .sort_by { |i| -i.composite_quality }
@@ -82,8 +82,6 @@ module Legion
                   tick_count: @tick_count
                 }
               end
-
-              private
 
               def jaccard_distance(set_a, set_b)
                 return 1.0 if set_a.empty? && set_b.empty?

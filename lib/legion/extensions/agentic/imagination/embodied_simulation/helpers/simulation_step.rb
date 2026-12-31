@@ -7,11 +7,13 @@ module Legion
         module EmbodiedSimulation
           module Helpers
             class SimulationStep
-              include Constants
+              include Legion::Extensions::Agentic::Imagination::EmbodiedSimulation::Helpers::Constants
 
               attr_reader :index, :action, :expected_state, :confidence, :somatic_signal
 
-              def initialize(index:, action:, expected_state:, confidence: DEFAULT_FIDELITY, somatic_signal: 0.0)
+              def initialize(index:, action:, expected_state:,
+                             confidence: Legion::Extensions::Agentic::Imagination::EmbodiedSimulation::Helpers::Constants::DEFAULT_FIDELITY,
+                             somatic_signal: 0.0, **)
                 @index          = index
                 @action         = action
                 @expected_state = expected_state

@@ -23,7 +23,10 @@ module Legion
               WORK_TYPES = %i[episodic procedural].freeze
               LOCAL_ORIGINS = %i[direct_experience imprint].freeze
               PARTNER_FIELDS = %i[preference corrected_constraint correction goal objective next_check decision feedback outcome].freeze
-              CONTENT_FIELDS = (PARTNER_FIELDS + %i[summary topic description text event task question action content observation]).freeze
+              CONTENT_FIELDS = (
+                Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence::PARTNER_FIELDS +
+                  %i[summary topic description text event task question action content observation]
+              ).freeze
 
               class << self
                 def select(traces:, unresolved:, history:, history_ids: nil, now: Time.now.utc, **, &archive)
@@ -254,7 +257,7 @@ module Legion
                   clip(text: text, limit: limit)
                 end
 
-                def excerpt(trace:, limit:, fields: CONTENT_FIELDS, **)
+                def excerpt(trace:, limit:, fields: Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence::CONTENT_FIELDS, **)
                   return unless public_input?(trace: trace)
 
                   text = describe(payload: trace[:content_payload], limit: limit, fields: fields)
@@ -262,7 +265,7 @@ module Legion
                 end
 
                 def private_fields?(payload:, **)
-                  PRIVATE_FIELDS.any? { |key| payload.key?(key) || payload.key?(key.to_s) }
+                  Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence::PRIVATE_FIELDS.any? { |key| payload.key?(key) || payload.key?(key.to_s) }
                 end
 
                 def public_input?(trace:, **)
@@ -277,12 +280,10 @@ module Legion
                   Array(trace[:domain_tags]).none? { |tag| tag.to_s.match?(/\A(?:dream:|partner:|owner:|partner_interaction\z)/i) }
                 end
 
-                private
-
                 # A recovery can own the selected check without adding an agenda
                 # item. Neither agenda order nor a later size filter authorizes
                 # replacing that choice with another record's default.
-                def review_questions(data:, gaps:)
+                def review_questions(data:, gaps:, **)
                   return gaps.filter_map { |row| row.dig(:content, :question) } unless data[:workflow_reviews]
 
                   chosen = data[:workflow_check]
@@ -294,7 +295,7 @@ module Legion
                   offered ? [chosen] : []
                 end
 
-                def technical_notes(gaps:)
+                def technical_notes(gaps:, **)
                   findings = gaps.filter_map { |row| row[:content] if row.dig(:content, :evidence) }
                   reports, measured = findings.partition do |row|
                     row[:model] == :repository_change && row.dig(:evidence, :verified) != true
@@ -302,7 +303,7 @@ module Legion
                   [reports, measured].map { |rows| rows.filter_map { |item| item[:description] } }
                 end
 
-                def recent_signatures(window:)
+                def recent_signatures(window:, **)
                   seen = {}
                   window.each_with_index do |entry, index|
                     entry[:signatures].each { |key| seen[key] = (index + 1).fdiv(window.size) }
@@ -310,7 +311,7 @@ module Legion
                   seen
                 end
 
-                def first_omission(backlog:, signatures:)
+                def first_omission(backlog:, signatures:, **)
                   backlog.each do |id, row|
                     return id if row && !signatures.include?(row[:signature])
                   end
@@ -319,7 +320,7 @@ module Legion
 
                 # A sweep can outlive the prompt window. Compare old receipts
                 # with the event time, never with later reinforcement.
-                def unreviewed_sources(traces:, signals:, seen:, open_ids:, config:)
+                def unreviewed_sources(traces:, signals:, seen:, open_ids:, config:, **)
                   candidates = archive_candidates(traces: traces, signals: signals, seen: seen, open_ids: open_ids, config: config)
                   return traces if candidates.empty?
 
@@ -335,7 +336,7 @@ module Legion
                   traces.reject { |trace| removed.include?(trace[:trace_id]) }
                 end
 
-                def archive_candidates(traces:, signals:, seen:, open_ids:, config:)
+                def archive_candidates(traces:, signals:, seen:, open_ids:, config:, **)
                   cues = signals.to_h { |text, (_at, id)| [id, text] }
                   traces.each_with_object([]) do |trace, rows|
                     id = trace[:trace_id]
@@ -358,7 +359,7 @@ module Legion
                 # Keep the newest copy of each reflection independently of the
                 # evidence window. Only complete text can prove an exact repeat,
                 # even when the prompt budget later omits it.
-                def narration_context(history:, limit:)
+                def narration_context(history:, limit:, **)
                   recent = history.reverse_each.lazy.select { |entry| entry[:narrative] }
                                   .uniq { |entry| entry[:narrative] }.first(limit).reverse
                   signatures = recent.filter_map do |entry|
@@ -367,7 +368,7 @@ module Legion
                   [recent.map { |entry| entry[:narrative] }, signatures]
                 end
 
-                def admitted_selection(packed:, open_ids:, seen:, history:, signals:)
+                def admitted_selection(packed:, open_ids:, seen:, history:, signals:, **)
                   admitted = Array(packed[:evidence])
                   selected = admitted.map { |row| row[:trace] }
                   partners = Array(packed[:partner_context])
@@ -391,18 +392,18 @@ module Legion
                   }
                 end
 
-                def group_bytes(key:)
+                def group_bytes(key:, **)
                   json_dump({ key => [] }).bytesize - 2
                 end
 
                 # The selection pass retains ranking data locally. Only the
                 # corresponding observation appears in the serialized prompt.
-                def projected_payload(groups:, key:, row:, ranked:)
+                def projected_payload(groups:, key:, row:, ranked:, **)
                   value = ranked && key == :evidence ? observation(trace: row.fetch(:trace)) : row
                   groups.merge(key => Array(groups[key]) + [value])
                 end
 
-                def packing_order(groups:, lock_evidence:)
+                def packing_order(groups:, lock_evidence:, **)
                   return [groups] unless lock_evidence
 
                   primary = groups.slice(:evidence, :partner_context, :workflow_reviews)
@@ -415,18 +416,18 @@ module Legion
                   [primary, current, rest]
                 end
 
-                def measured_check?(row:)
+                def measured_check?(row:, **)
                   row[:type] == :architectural_gap && row.dig(:proposal, :evidence)
                 end
 
-                def whole_groups(groups:, capacities:)
+                def whole_groups(groups:, capacities:, **)
                   groups.each_with_object({}) do |(key, rows), selected|
                     offered = capacities.key?(key) ? rows.first(capacities[key]) : rows
                     selected[key] = offered unless offered.empty?
                   end
                 end
 
-                def each_candidate(groups:, packed:, capacities:)
+                def each_candidate(groups:, packed:, capacities:, **)
                   groups.values.map(&:size).max.to_i.times do |index|
                     groups.each do |key, rows|
                       # Count accepted rows. A large candidate must not use a
@@ -451,7 +452,7 @@ module Legion
                 # Order by the best possible rank before reading any text. An
                 # unseen exact match is an upper bound because all weights are
                 # nonnegative. Continue past duplicates and private records.
-                def select_records(traces:, open_ids:, cues:, seen:, config:, now:, backlog:)
+                def select_records(traces:, open_ids:, cues:, seen:, config:, now:, backlog:, **)
                   limit = config[:trace_limit]
                   return [[], false] if limit.zero?
 
@@ -484,14 +485,14 @@ module Legion
 
                 # An oversized row must never establish the ranking floor
                 # and hide a smaller, lower-ranked observation.
-                def fits?(row:, capacity:)
+                def fits?(row:, capacity:, **)
                   return true unless capacity
 
                   row[:bytes] = json_dump(observation(trace: row[:trace])).bytesize
                   row[:bytes] <= capacity
                 end
 
-                def ranked_batch(chosen:, seen:, config:, backlog:)
+                def ranked_batch(chosen:, seen:, config:, backlog:, **)
                   rows = chosen.values.sort_by { |row| row[:rank] }.reverse
                   # A sweep may outlive the novelty window. Anchor each bounded
                   # page at its oldest eligible observation before ranking the rest.
@@ -503,7 +504,7 @@ module Legion
                   fresh.empty? ? rows : fresh
                 end
 
-                def ranked_candidates(traces:, open_ids:, cues:, config:, now:)
+                def ranked_candidates(traces:, open_ids:, cues:, config:, now:, **)
                   maximum_overlap = 1.0 unless cues.empty?
                   at = now.to_f
                   traces.filter_map do |trace|
@@ -514,11 +515,14 @@ module Legion
                   end.sort_by!(&:first)
                 end
 
-                def eligible_trace?(trace:, open_ids:)
-                  open_ids.include?(trace[:trace_id]) || (WORK_TYPES.include?(trace[:trace_type]) && LOCAL_ORIGINS.include?(trace[:origin]))
+                def eligible_trace?(trace:, open_ids:, **)
+                  return true if open_ids.include?(trace[:trace_id])
+
+                  Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence::WORK_TYPES.include?(trace[:trace_type]) &&
+                    Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence::LOCAL_ORIGINS.include?(trace[:origin])
                 end
 
-                def score_candidate(trace:, age:, cues:, seen:, config:, excerpts:)
+                def score_candidate(trace:, age:, cues:, seen:, config:, excerpts:, **)
                   text = excerpt(trace: trace, limit: config[:trace_bytes])
                   return unless text
 
@@ -536,7 +540,7 @@ module Legion
                   { rank: score, trace: sample.merge(content_payload: text), signature: signature }
                 end
 
-                def retain!(chosen:, row:, limit:, floor:)
+                def retain!(chosen:, row:, limit:, floor:, **)
                   threshold = chosen.dig(row[:signature], :rank) || floor
                   return floor if threshold && (row[:rank] <=> threshold) <= 0
 
@@ -550,16 +554,20 @@ module Legion
                   chosen.values.map { |item| item[:rank] }.min
                 end
 
-                def recent_context(traces:, config:)
+                def recent_context(traces:, config:, **)
                   return {} if config[:recent_limit].zero?
 
                   signals = {}
                   traces.each do |trace|
                     payload = trace[:content_payload]
-                    next unless payload.is_a?(Hash) && LOCAL_ORIGINS.include?(trace[:origin])
-                    next unless PARTNER_FIELDS.any? { |key| payload.key?(key) || payload.key?(key.name) }
+                    unless payload.is_a?(Hash) && Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence::LOCAL_ORIGINS.include?(trace[:origin])
+                      next
+                    end
+                    unless Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence::PARTNER_FIELDS.any? { |key| payload.key?(key) || payload.key?(key.name) }
+                      next
+                    end
 
-                    text = excerpt(trace: trace, limit: config[:trace_bytes], fields: PARTNER_FIELDS)
+                    text = excerpt(trace: trace, limit: config[:trace_bytes], fields: Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence::PARTNER_FIELDS)
                     next unless text
 
                     at = timestamp(trace: trace)
@@ -568,7 +576,7 @@ module Legion
                   signals.max_by(config[:recent_limit]) { |text, source| [source.first, text] }.to_h
                 end
 
-                def describe(payload:, limit:, fields: CONTENT_FIELDS)
+                def describe(payload:, limit:, fields: Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence::CONTENT_FIELDS, **)
                   return clip(text: payload, limit: limit) if payload.is_a?(String)
                   return '' unless payload.is_a?(Hash)
 
@@ -579,23 +587,23 @@ module Legion
                   clip(text: parts.join(' | '), limit: limit)
                 end
 
-                def timestamp(trace:)
+                def timestamp(trace:, **)
                   [trace[:created_at], trace[:last_reinforced]].filter_map do |time|
                     time.to_time.to_f if time.is_a?(Time) || time.is_a?(DateTime)
                   end.max.to_f
                 end
 
-                def normalize(text:)
+                def normalize(text:, **)
                   return text.downcase(:ascii).tr_s(" \t\n\v\f\r", ' ').strip if text.encoding == Encoding::UTF_8 && text.ascii_only?
 
                   text.unicode_normalize(:nfkc).downcase(:fold).gsub(/[[:space:]]+/, ' ').strip
                 end
 
-                def terms(text:)
+                def terms(text:, **)
                   text.scan(/[\p{L}\p{M}\p{N}]+/).uniq
                 end
 
-                def rank(trace:, age:, overlap:, seen:, config:)
+                def rank(trace:, age:, overlap:, seen:, config:, **)
                   signal = [trace[:strength].to_f, trace[:emotional_intensity].to_f].max.clamp(0.0, 1.0)
                   relevance = trace[:unresolved] == true ? 1.0 : signal
                   relevance = (relevance + overlap) / 2 if overlap

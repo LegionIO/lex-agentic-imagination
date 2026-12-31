@@ -10,12 +10,12 @@ module Legion
         module Aurora
           module Helpers
             class AuroraEvent
-              include Constants
+              include Legion::Extensions::Agentic::Imagination::Aurora::Helpers::Constants
 
               attr_reader :id, :aurora_type, :domain, :contributing_subsystems, :harmony_score, :created_at
               attr_accessor :luminosity
 
-              def initialize(aurora_type:, domain:, contributing_subsystems:, luminosity:, harmony_score:)
+              def initialize(aurora_type:, domain:, contributing_subsystems:, luminosity:, harmony_score:, **)
                 @id                     = SecureRandom.uuid
                 @aurora_type            = aurora_type
                 @domain                 = domain
@@ -26,19 +26,19 @@ module Legion
               end
 
               def fade!
-                @luminosity = (@luminosity - LUMINOSITY_DECAY).round(10).clamp(0.0, 1.0)
+                @luminosity = (@luminosity - Legion::Extensions::Agentic::Imagination::Aurora::Helpers::Constants::LUMINOSITY_DECAY).round(10).clamp(0.0, 1.0)
               end
 
               def brilliant?
-                @luminosity > BRILLIANCE_THRESHOLD
+                @luminosity > Legion::Extensions::Agentic::Imagination::Aurora::Helpers::Constants::BRILLIANCE_THRESHOLD
               end
 
               def faint?
-                @luminosity < FAINT_THRESHOLD
+                @luminosity < Legion::Extensions::Agentic::Imagination::Aurora::Helpers::Constants::FAINT_THRESHOLD
               end
 
               def harmonious?
-                @harmony_score > HARMONY_THRESHOLD
+                @harmony_score > Legion::Extensions::Agentic::Imagination::Aurora::Helpers::Constants::HARMONY_THRESHOLD
               end
 
               def multi_source?
@@ -46,16 +46,17 @@ module Legion
               end
 
               def spectral_color
-                index = (@luminosity * (SPECTRAL_COLORS.size - 1)).round
-                SPECTRAL_COLORS[index.clamp(0, SPECTRAL_COLORS.size - 1)]
+                colors = Legion::Extensions::Agentic::Imagination::Aurora::Helpers::Constants::SPECTRAL_COLORS
+                index = (@luminosity * (colors.size - 1)).round
+                colors[index.clamp(0, colors.size - 1)]
               end
 
               def luminosity_label
-                Constants.label_for(@luminosity, LUMINOSITY_LABELS)
+                Legion::Extensions::Agentic::Imagination::Aurora::Helpers::Constants.label_for(@luminosity, Legion::Extensions::Agentic::Imagination::Aurora::Helpers::Constants::LUMINOSITY_LABELS)
               end
 
               def harmony_label
-                Constants.label_for(@harmony_score, HARMONY_LABELS)
+                Legion::Extensions::Agentic::Imagination::Aurora::Helpers::Constants.label_for(@harmony_score, Legion::Extensions::Agentic::Imagination::Aurora::Helpers::Constants::HARMONY_LABELS)
               end
 
               def to_h

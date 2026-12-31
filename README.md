@@ -5,12 +5,29 @@ Domain consolidation gem for imagination, creativity, and offline simulation. Bu
 ## Overview
 
 **Gem**: `lex-agentic-imagination`
-**Version**: 0.1.36
+**Version**: 0.1.37
 **Namespace**: `Legion::Extensions::Agentic::Imagination`
 
 Imagination disables remote invocation and MCP tool discovery at the extension
 root. Hosts that support parent policy inheritance apply this default to
 nested runners in the same gem. Local clients and scheduled jobs still run.
+
+Runners retain their existing operation names. Support code lives in domain
+Helpers, with the same receiver state and injected clients. Extra keyword context
+is accepted without removing existing positional helper calls. Routine mutation
+summaries are visible at info; reads and selection detail use debug. Rejections
+and storage errors use the native warning/error paths.
+
+`Imagery::Client#simulate` returns `{ success: false, error: :invalid_mode }` or
+`:invalid_risk_tolerance` for invalid selectors and writes no simulation history.
+Valid simulation fields remain unchanged. Bare Liminal runners retain their own
+default engine between calls.
+
+The optional `Helpers::CrossModule` handoffs call the actual recipient operations.
+New concepts enter Greenhouse as hypotheses; harvested bloom rows enter Garden
+as ideas. `imagery_to_prospection` also needs explicit `time_horizon:`,
+`predicted_valence:` and `predicted_arousal:`. A recommendation alone leaves the
+handoff deferred instead of inventing forecast measurements.
 
 ## Sub-Modules
 
@@ -39,6 +56,10 @@ nested runners in the same gem. Local clients and scheduled jobs still run.
 Use Ruby 3.4 or later. The gem requires `legion-settings` 1.4.5 or later,
 `legion-logging` 1.5.0 or later and `legion-llm` 0.16.61 or later.
 Add the second gem for dream cycles.
+
+The full development suite's disposable persistence examples require the native
+`legion-data` 1.11.24 test lifecycle and current-store named-model binding. This
+test requirement does not change the runtime dependency floor.
 
 ```ruby
 gem 'lex-agentic-imagination'

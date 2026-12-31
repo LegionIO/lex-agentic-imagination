@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'legion/logging/helper'
+require 'legion/extensions/agentic/imagination/greenhouse/helpers/cultivation'
 
 module Legion
   module Extensions
@@ -10,6 +11,8 @@ module Legion
           module Runners
             module CognitiveGreenhouse
               include Legion::Logging::Helper
+              include Legion::Extensions::Agentic::Imagination::Greenhouse::Helpers::Cultivation
+
               extend self
 
               include Legion::Extensions::Helpers::Lex if defined?(Legion::Extensions::Helpers::Lex)
@@ -28,7 +31,7 @@ module Legion
                   health:       health
                 )
 
-                log.debug { "[greenhouse] planted #{plant_type} in #{domain}: #{result[:seedling][:id][0..7]}" }
+                log.info { "[greenhouse] planted #{plant_type} in #{domain}: #{result[:seedling][:id][0..7]}" }
                 { success: result[:planted], result: result }
               rescue ArgumentError => e
                 handle_exception(e, level: :warn, operation: :plant_idea)
@@ -38,7 +41,7 @@ module Legion
               def tend_greenhouse(engine: nil, **)
                 e = engine || default_engine
                 result = e.grow_all!
-                log.debug { "[greenhouse] grow_all: grew=#{result[:grew]} total=#{result[:total]} season=#{result[:season]}" }
+                log.info { "[greenhouse] grow_all: grew=#{result[:grew]} total=#{result[:total]} season=#{result[:season]}" }
                 { success: true, result: result }
               rescue ArgumentError => e
                 handle_exception(e, level: :warn, operation: :tend_greenhouse)
@@ -48,7 +51,7 @@ module Legion
               def adjust_environment(temperature: nil, humidity: nil, light_level: nil, engine: nil, **)
                 e = engine || default_engine
                 result = e.adjust_environment(temperature: temperature, humidity: humidity, light_level: light_level)
-                log.debug { "[greenhouse] conditions adjusted: quality=#{result[:quality]}" }
+                log.info { "[greenhouse] conditions adjusted: quality=#{result[:quality]}" }
                 { success: true, result: result }
               rescue ArgumentError => e
                 handle_exception(e, level: :warn, operation: :adjust_environment)
@@ -58,7 +61,7 @@ module Legion
               def advance_season(engine: nil, **)
                 e = engine || default_engine
                 result = e.cycle_season
-                log.debug { "[greenhouse] season cycled to #{result[:season]}" }
+                log.info { "[greenhouse] season cycled to #{result[:season]}" }
                 { success: true, result: result }
               rescue ArgumentError => e
                 handle_exception(e, level: :warn, operation: :advance_season)
@@ -68,7 +71,7 @@ module Legion
               def harvest_ideas(engine: nil, **)
                 e = engine || default_engine
                 result = e.harvest
-                log.debug { "[greenhouse] harvested #{result[:harvested]} blooms" }
+                log.info { "[greenhouse] harvested #{result[:harvested]} blooms" }
                 { success: true, result: result }
               rescue ArgumentError => e
                 handle_exception(e, level: :warn, operation: :harvest_ideas)
@@ -83,12 +86,6 @@ module Legion
               rescue ArgumentError => e
                 handle_exception(e, level: :warn, operation: :greenhouse_status)
                 { success: false, error: e.message }
-              end
-
-              private
-
-              def default_engine
-                @default_engine ||= Legion::Extensions::Agentic::Imagination::Greenhouse::Helpers::GreenhouseEngine.new
               end
             end
           end

@@ -12,8 +12,10 @@ module Legion
 
               attr_reader :fold_type, :axis, :depth, :sharpness
 
-              def initialize(fold_type:, axis:, depth:, sharpness: 1.0)
-                raise ArgumentError, "Unknown fold_type: #{fold_type}" unless Constants::FOLD_TYPES.include?(fold_type)
+              def initialize(fold_type:, axis:, depth:, sharpness: 1.0, **)
+                unless Legion::Extensions::Agentic::Imagination::Origami::Helpers::Constants::FOLD_TYPES.include?(fold_type)
+                  raise ArgumentError, "Unknown fold_type: #{fold_type}"
+                end
                 raise ArgumentError, 'axis must be a non-empty string' unless axis.is_a?(String) && !axis.empty?
                 raise ArgumentError, 'depth must be a positive integer' unless depth.is_a?(Integer) && depth >= 1
 
@@ -23,17 +25,17 @@ module Legion
                 @sharpness = sharpness.clamp(0.0, 1.0)
               end
 
-              def soften!(rate = Constants::CREASE_DECAY)
+              def soften!(rate = Legion::Extensions::Agentic::Imagination::Origami::Helpers::Constants::CREASE_DECAY)
                 @sharpness = (@sharpness - rate).clamp(0.0, 1.0)
                 self
               end
 
               def sharp?
-                @sharpness >= SHARP_THRESHOLD
+                @sharpness >= Legion::Extensions::Agentic::Imagination::Origami::Helpers::Crease::SHARP_THRESHOLD
               end
 
               def faded?
-                @sharpness <= FADED_THRESHOLD
+                @sharpness <= Legion::Extensions::Agentic::Imagination::Origami::Helpers::Crease::FADED_THRESHOLD
               end
 
               def to_h

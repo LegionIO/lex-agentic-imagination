@@ -15,7 +15,7 @@ module Legion
 
               attr_reader :id, :domain, :content, :creases, :fold_count, :beauty_score
 
-              def initialize(id:, domain:, content:)
+              def initialize(id:, domain:, content:, **)
                 @id           = id
                 @domain       = domain
                 @content      = content
@@ -26,13 +26,18 @@ module Legion
               end
 
               def fold!(fold_type, axis)
-                raise ArgumentError, "Unknown fold_type: #{fold_type}" unless Constants::FOLD_TYPES.include?(fold_type)
+                unless Legion::Extensions::Agentic::Imagination::Origami::Helpers::Constants::FOLD_TYPES.include?(fold_type)
+                  raise ArgumentError, "Unknown fold_type: #{fold_type}"
+                end
                 raise ArgumentError, 'axis must be a non-empty string' unless axis.is_a?(String) && !axis.empty?
-                raise ArgumentError, "Cannot exceed MAX_FOLDS (#{Constants::MAX_FOLDS})" if @fold_count >= Constants::MAX_FOLDS
+                if @fold_count >= Legion::Extensions::Agentic::Imagination::Origami::Helpers::Constants::MAX_FOLDS
+                  raise ArgumentError,
+                        "Cannot exceed MAX_FOLDS (#{Legion::Extensions::Agentic::Imagination::Origami::Helpers::Constants::MAX_FOLDS})"
+                end
 
                 @fold_count += 1
                 @unfolded    = false
-                crease = Crease.new(fold_type: fold_type, axis: axis, depth: @fold_count)
+                crease = Legion::Extensions::Agentic::Imagination::Origami::Helpers::Crease.new(fold_type: fold_type, axis: axis, depth: @fold_count)
                 @creases << crease
                 @beauty_score = compute_beauty
                 crease
@@ -52,19 +57,19 @@ module Legion
               end
 
               def complexity
-                label = Constants::COMPLEXITY_LABELS.find { |range, _| range.include?(@fold_count) }
+                label = Legion::Extensions::Agentic::Imagination::Origami::Helpers::Constants::COMPLEXITY_LABELS.find { |range, _| range.include?(@fold_count) }
                 label ? label[1] : :simple
               end
 
               def compressed_size
-                reduction = @fold_count * COMPRESSION_PER_FOLD
-                (BASE_SIZE - reduction).clamp(0.0, BASE_SIZE).round(10)
+                reduction = @fold_count * Legion::Extensions::Agentic::Imagination::Origami::Helpers::Figure::COMPRESSION_PER_FOLD
+                (Legion::Extensions::Agentic::Imagination::Origami::Helpers::Figure::BASE_SIZE - reduction).clamp(0.0, Legion::Extensions::Agentic::Imagination::Origami::Helpers::Figure::BASE_SIZE).round(10)
               end
 
               def compression_ratio
                 return 1.0 if @fold_count.zero?
 
-                (BASE_SIZE / compressed_size.clamp(0.001, BASE_SIZE)).round(10)
+                (Legion::Extensions::Agentic::Imagination::Origami::Helpers::Figure::BASE_SIZE / compressed_size.clamp(0.001, Legion::Extensions::Agentic::Imagination::Origami::Helpers::Figure::BASE_SIZE)).round(10)
               end
 
               def crease_pattern
@@ -86,12 +91,11 @@ module Legion
                 }
               end
 
-              private
-
               def compute_beauty
-                fold_contribution   = [@fold_count * BEAUTY_FOLD_BONUS, 0.5].min
-                crease_contribution = [active_creases * BEAUTY_CREASE_BONUS, 0.4].min
-                (BEAUTY_BASE + fold_contribution + crease_contribution).clamp(0.0, 1.0).round(10)
+                fold_contribution   = [@fold_count * Legion::Extensions::Agentic::Imagination::Origami::Helpers::Figure::BEAUTY_FOLD_BONUS, 0.5].min
+                crease_contribution = [active_creases * Legion::Extensions::Agentic::Imagination::Origami::Helpers::Figure::BEAUTY_CREASE_BONUS, 0.4].min
+                (Legion::Extensions::Agentic::Imagination::Origami::Helpers::Figure::BEAUTY_BASE + fold_contribution + crease_contribution).clamp(0.0,
+                                                                                                                                                  1.0).round(10)
               end
 
               def active_creases

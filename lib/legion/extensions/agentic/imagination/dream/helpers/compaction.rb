@@ -98,9 +98,7 @@ module Legion
                 Legion::Extensions::Agentic::Imagination::Dream::Helpers::DreamStore.release!(owner: self) if admitted
               end
 
-              private
-
-              def pending_sources(receipt:, traces:, store:, progress:)
+              def pending_sources(receipt:, traces:, store:, progress:, **)
                 limits = receipt[:state] == 'complete' ? receipt.fetch(:limits, @limits) : @limits
                 @questions = Legion::Extensions::Agentic::Imagination::Dream::Helpers::RetainedQuestions.new(
                   directory: @directory, scopes: @scopes, limits: limits
@@ -121,7 +119,7 @@ module Legion
                 legacy_receipt_sources(receipt: receipt, traces: traces, store: store)
               end
 
-              def compact_batches!(pending:, progress:, completed: false)
+              def compact_batches!(pending:, progress:, completed: false, **)
                 correction = nil
                 @limits[:max_batches_per_cycle].downto(1) do |remaining|
                   break if pending.empty?
@@ -172,7 +170,7 @@ module Legion
                 progress.merge(status: :compacted)
               end
 
-              def rejected_batch_result(progress:, rejection:, correction:, remaining:, batch_size:)
+              def rejected_batch_result(progress:, rejection:, correction:, remaining:, batch_size:, **)
                 return progress.merge(status: :deferred, reason: :shutting_down) if Legion::Settings[:client][:shutting_down]
 
                 # A correction consumes a remaining batch slot. An incomplete
@@ -202,7 +200,7 @@ module Legion
                 receipt
               end
 
-              def batch_response!(receipt:, batch:, correction:)
+              def batch_response!(receipt:, batch:, correction:, **)
                 return [receipt[:summaries], nil] if receipt[:summaries]
 
                 rejection = nil
@@ -227,7 +225,7 @@ module Legion
                 [summaries, rejection]
               end
 
-              def terminal_response?(response:)
+              def terminal_response?(response:, **)
                 response.is_a?(Legion::LLM::Inference::Response) && response.stop.is_a?(Hash) &&
                   %i[end_turn stop_sequence max_tokens content_filter tool_use].include?(response.stop[:reason])
               end
@@ -235,7 +233,7 @@ module Legion
               # The existing scope lock protects only receipt updates. Inference and
               # live-source reads run unlocked. An uncertain submission stays visible
               # here across restart and never becomes permission to submit it again.
-              def with_receipt_lock(wait: false)
+              def with_receipt_lock(wait: false, **)
                 operation = wait ? File::LOCK_EX : File::LOCK_EX | File::LOCK_NB
                 return :busy unless @receipt_file.flock(operation)
 
@@ -258,7 +256,7 @@ module Legion
                 with_receipt_lock { |receipt| receipt }
               end
 
-              def save_receipt!(receipt:)
+              def save_receipt!(receipt:, **)
                 @receipt_file.rewind
                 @receipt_file.write(json_dump(receipt))
                 @receipt_file.truncate(@receipt_file.pos)
@@ -268,7 +266,7 @@ module Legion
                 receipt
               end
 
-              def update_receipt!(receipt:, changes:)
+              def update_receipt!(receipt:, changes:, **)
                 result = with_receipt_lock(wait: true) do |current|
                   raise IOError, 'dream compaction receipt changed' unless current[:attempt] == receipt[:attempt]
 
@@ -279,7 +277,7 @@ module Legion
                 result
               end
 
-              def retire_receipt!(receipt:)
+              def retire_receipt!(receipt:, **)
                 result = with_receipt_lock(wait: true) do |current|
                   raise IOError, 'dream compaction receipt changed' unless current[:attempt] == receipt[:attempt]
 
@@ -290,7 +288,7 @@ module Legion
                 result
               end
 
-              def committed_receipt?(receipt:)
+              def committed_receipt?(receipt:, **)
                 output = receipt[:output]
                 return false unless output.is_a?(String) && File.basename(output) == output
 
@@ -302,7 +300,7 @@ module Legion
                 end
               end
 
-              def reusable_summaries?(summaries:)
+              def reusable_summaries?(summaries:, **)
                 summaries.is_a?(Array) && summaries.size.between?(1, @limits[:max_summaries_per_batch]) && summaries.all? do |line|
                   line.is_a?(String) && line.bytesize <= @limits[:summary_bytes] &&
                     Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnhancer.compaction_summary(line: line) == line
@@ -313,7 +311,7 @@ module Legion
                 Digest::SHA256.hexdigest(json_dump(@limits))
               end
 
-              def claim_batch!(batch:, correction:)
+              def claim_batch!(batch:, correction:, **)
                 input = batch_claim(batch: batch)
                 digest = Digest::SHA256.hexdigest(json_dump([@scope, @scopes.sort, @frontier, @limits, input]))
                 available = Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnhancer.available?
@@ -345,14 +343,14 @@ module Legion
                 end
               end
 
-              def batch_claim(batch:)
+              def batch_claim(batch:, **)
                 batch.map { |key, _, digest, reference, text| [key, digest, reference, Digest::SHA256.hexdigest(text)] }
               end
 
               # Earlier receipts did not record their input limits. Accept an
               # exact unlimited projection, otherwise preserve a current claim
               # until its original configured projection can be checked.
-              def legacy_receipt_sources(receipt:, traces:, store:)
+              def legacy_receipt_sources(receipt:, traces:, store:, **)
                 limits = @limits.merge(source_bytes: nil, prompt_bytes: nil)
                 @questions = Legion::Extensions::Agentic::Imagination::Dream::Helpers::RetainedQuestions.new(
                   directory: @directory, scopes: @scopes, limits: limits
@@ -369,7 +367,7 @@ module Legion
               # Recover the submitted claim before admitting a different window.
               # Input limits describe the completed request; output limits and
               # public-source screening still use the current policy.
-              def receipt_sources(receipt:, traces:, store:, limits:)
+              def receipt_sources(receipt:, traces:, store:, limits:, **)
                 claimed = receipt.fetch(:sources).to_h { |row| [row.first, row] }
                 rows = receipt_agenda_rows(claimed: claimed, traces: traces, store: store)
                 selected = rows.each_with_object({}) do |trace, found|
@@ -389,7 +387,7 @@ module Legion
                 claimed.each_key.map { |key| selected.fetch(key) }
               end
 
-              def receipt_agenda_rows(claimed:, traces:, store:)
+              def receipt_agenda_rows(claimed:, traces:, store:, **)
                 agenda = claimed.values.select { |row| row[2] }
                 @windowed = false
                 return [] if agenda.empty?
@@ -406,7 +404,7 @@ module Legion
 
               # Retry excess summaries against fewer whole notes. Keep enough
               # pending notes for the next batch whenever a split is possible.
-              def ordered_prefix(batch:, available:, correction:)
+              def ordered_prefix(batch:, available:, correction:, **)
                 minimum = @limits[:min_batch_size]
                 return batch if available < minimum * 2
 
@@ -421,7 +419,7 @@ module Legion
                 @dream[:journal_enabled] && @limits[:enabled]
               end
 
-              def incomplete_batch(progress:, batch:, pending:)
+              def incomplete_batch(progress:, batch:, pending:, **)
                 return progress.merge(status: :waiting) if batch.size == pending.size
 
                 log.warn do
@@ -449,7 +447,7 @@ module Legion
                 raise ArgumentError, 'invalid dream.compaction.context_limit' unless maximum.is_a?(Integer) && maximum >= 0
               end
 
-              def files(count:, scopes: @scopes)
+              def files(count:, scopes: @scopes, **)
                 return [] unless File.directory?(@directory)
 
                 pattern = /\Acompact-#{Regexp.union(scopes)}-\d{8}_\d{6}_\d{6}-[a-f0-9]{64}(?:-q\d+)?\.md\z/
@@ -460,12 +458,12 @@ module Legion
                 end
               end
 
-              def checkpoint(scopes:)
+              def checkpoint(scopes:, **)
                 latest = files(count: 1, scopes: scopes).first
                 latest.split('-', 3).last.partition('-q').first.delete_suffix('.md') if latest
               end
 
-              def sources(traces:, store:, &)
+              def sources(traces:, store:, **, &)
                 cursor = checkpoint(scopes: [@scope])
                 @frontier = cursor
                 capacity = @limits[:batch_size] * @limits[:max_batches_per_cycle]
@@ -485,7 +483,7 @@ module Legion
               # A review window can start anywhere in the backlog. Always
               # compact from the saved cursor and include every tie at the
               # final microsecond before applying the digest tie-breaker.
-              def pending_agenda(traces:, store:, cursor:, capacity:, &)
+              def pending_agenda(traces:, store:, cursor:, capacity:, **, &)
                 # Both verified modes see the same unscoped legacy notes. A
                 # cursor from the other mode cannot retire this mode's own work.
                 @windowed = false
@@ -511,13 +509,13 @@ module Legion
                 candidate_window(rows: candidates, capacity: capacity, &)
               end
 
-              def utc_time(stamp:)
+              def utc_time(stamp:, **)
                 Time.strptime("#{stamp} +0000", '%Y%m%d_%H%M%S_%N %z').utc
               end
 
               # Reuse the current page for consecutive timestamps. Seek again
               # across gaps instead of scanning an old backlog after an erasure.
-              def question_rows(store:, stamps:, scopes:)
+              def question_rows(store:, stamps:, scopes:, **)
                 Enumerator.new do |output|
                   pending = stamps.uniq.sort
                   until pending.empty?
@@ -534,7 +532,7 @@ module Legion
                 end.lazy
               end
 
-              def ordered_agenda(rows:, cursor:, capacity:, &)
+              def ordered_agenda(rows:, cursor:, capacity:, **, &)
                 candidates = rows.lazy.filter_map { |trace| source(trace: trace, cursor: cursor, &) }
                 ordered = candidates.chunk { |key, _| key.partition('-').first }.flat_map { |_, group| group.sort_by!(&:first) }
                 candidate_window(rows: ordered, capacity: capacity, ordered: true, &)
@@ -542,7 +540,7 @@ module Legion
 
               # When the oldest questions cannot form a minimum batch,
               # refill their slots before stopping at the per-cycle limit.
-              def candidate_window(rows:, capacity:, ordered: false, &)
+              def candidate_window(rows:, capacity:, ordered: false, **, &)
                 return rows.first(capacity) if ordered && !@limits[:prompt_bytes]
                 return rows.min_by(capacity, &:first) unless @limits[:prompt_bytes]
 
@@ -557,7 +555,7 @@ module Legion
                 pending
               end
 
-              def source(trace:, cursor:, legacy: cursor, limits: @limits, &)
+              def source(trace:, cursor:, legacy: cursor, limits: @limits, **, &)
                 payload = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.agenda_content(trace: trace, scope: @scope, legacy: true)
                 return unless payload
                 return unless trace[:created_at].is_a?(Time) || trace[:created_at].is_a?(DateTime)
@@ -581,7 +579,7 @@ module Legion
                 [key, note.first, digest, reference, note.last]
               end
 
-              def current_reflections?(batch:, limits: @limits)
+              def current_reflections?(batch:, limits: @limits, **)
                 journals = batch.filter_map { |key, _, _, ref, text| [key, text] unless ref }
                 return true if journals.empty?
 
@@ -591,7 +589,7 @@ module Legion
                 )
               end
 
-              def current_sources?(batch:, traces:, store:, limits: @limits)
+              def current_sources?(batch:, traces:, store:, limits: @limits, **)
                 return false unless current_reflections?(batch: batch, limits: limits)
 
                 remaining = batch.filter_map { |key, _, _, ref, _| [key, ref] if ref }.to_h
@@ -615,7 +613,7 @@ module Legion
 
               # Keep one cursor per proposal. A question can survive without
               # its context, but a clipped question could reverse the check.
-              def agenda_note(payload:, key:, digest:, resumed:, limits: @limits)
+              def agenda_note(payload:, key:, digest:, resumed:, limits: @limits, **)
                 question = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.historical_excerpt(
                   text: payload[:question], limit: nil
                 )
@@ -639,7 +637,7 @@ module Legion
                 [question, note]
               end
 
-              def retain!(progress:, reason:, key:, digest:)
+              def retain!(progress:, reason:, key:, digest:, **)
                 @questions.hold(key: key, digest: digest, reason: reason)
                 counts = progress[:retained] ||= Hash.new(0)
                 counts[reason] += 1
@@ -650,11 +648,11 @@ module Legion
                 end
               end
 
-              def prompt_size(sources:, limits: @limits)
+              def prompt_size(sources:, limits: @limits, **)
                 Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnhancer.compaction_prompt(sources: sources, limits: limits).bytesize
               end
 
-              def limited_batch(pending:, progress:)
+              def limited_batch(pending:, progress:, **)
                 return pending.first(@limits[:batch_size]) unless @limits[:prompt_bytes]
 
                 fit_minimum!(pending: pending) do |reason, key, digest|
@@ -672,7 +670,7 @@ module Legion
 
               # Keep the full check ahead of its description. If even that
               # prevents a batch, retain it in Memory and try the next notes.
-              def fit_minimum!(pending:)
+              def fit_minimum!(pending:, **)
                 count = @limits[:min_batch_size]
                 pending.size.times do
                   group = pending.first(count)
@@ -692,7 +690,7 @@ module Legion
                 end
               end
 
-              def commit!(batch:, summaries:, receipt:)
+              def commit!(batch:, summaries:, receipt:, **)
                 with_receipt_lock(wait: true) do |current|
                   next false unless current[:state] == 'complete' && current[:attempt] == receipt[:attempt]
 

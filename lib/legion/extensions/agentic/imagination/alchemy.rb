@@ -2,13 +2,13 @@
 
 require 'securerandom'
 
-require_relative 'alchemy/version'
-require_relative 'alchemy/helpers/constants'
-require_relative 'alchemy/helpers/substance'
-require_relative 'alchemy/helpers/crucible'
-require_relative 'alchemy/helpers/alchemy_engine'
-require_relative 'alchemy/runners/cognitive_alchemy'
-require_relative 'alchemy/client'
+require 'legion/extensions/agentic/imagination/alchemy/version'
+require 'legion/extensions/agentic/imagination/alchemy/helpers/constants'
+require 'legion/extensions/agentic/imagination/alchemy/helpers/substance'
+require 'legion/extensions/agentic/imagination/alchemy/helpers/crucible'
+require 'legion/extensions/agentic/imagination/alchemy/helpers/alchemy_engine'
+require 'legion/extensions/agentic/imagination/alchemy/runners/cognitive_alchemy'
+require 'legion/extensions/agentic/imagination/alchemy/client'
 
 module Legion
   module Extensions

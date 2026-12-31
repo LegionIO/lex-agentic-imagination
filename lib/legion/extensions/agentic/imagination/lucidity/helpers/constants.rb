@@ -31,10 +31,10 @@ module Legion
                 0.8..1.0 => :hyper_vivid
               }.freeze
 
-              module_function
+              extend self
 
               def label_for(value)
-                DREAM_QUALITY_LABELS.each do |range, label|
+                Legion::Extensions::Agentic::Imagination::Lucidity::Helpers::Constants::DREAM_QUALITY_LABELS.each do |range, label|
                   return label if range.cover?(value.clamp(0.0, 1.0))
                 end
                 :ordinary

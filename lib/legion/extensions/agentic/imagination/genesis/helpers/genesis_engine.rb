@@ -196,8 +196,6 @@ module Legion
                 }
               end
 
-              private
-
               def cross_pollinate_guard(seed_id_a, seed_id_b)
                 return { cross_pollinated: false, reason: :seed_a_not_found } unless @seeds[seed_id_a]
                 return { cross_pollinated: false, reason: :seed_b_not_found } unless @seeds[seed_id_b]
@@ -250,7 +248,7 @@ module Legion
                 all_domains.tally
               end
 
-              def record_genesis_event(concept:, seed:)
+              def record_genesis_event(concept:, seed:, **)
                 @genesis_events << {
                   concept_id: concept.concept_id,
                   name:       concept.name,

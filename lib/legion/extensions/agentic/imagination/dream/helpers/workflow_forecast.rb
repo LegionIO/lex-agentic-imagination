@@ -79,9 +79,7 @@ module Legion
                   nil
                 end
 
-                private
-
-                def admitted(records:, limit:, alternatives:)
+                def admitted(records:, limit:, alternatives:, **)
                   budget = Legion::Extensions::Agentic::Imagination.settings[:dream][:context][:prompt_bytes]
                   packed = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.pack(
                     groups: { workflow_reviews: records }, budget: budget
@@ -96,7 +94,7 @@ module Legion
                   offered
                 end
 
-                def finding(source:, record:)
+                def finding(source:, record:, **)
                   description = observation(record: record)
                   return source.merge(description: description) if source.key?(:recovery_id)
 
@@ -104,11 +102,11 @@ module Legion
                   source.merge(content: content, forecast_entry: record[:entry])
                 end
 
-                def linked?(row:)
+                def linked?(row:, **)
                   row.is_a?(Hash) && row.values_at(:proposal_id, :challenge_id, :challenge_outcome, :predicted_outcome, :observed_outcome).any?
                 end
 
-                def public_measurement(item:, index:)
+                def public_measurement(item:, index:, **)
                   recovered = item.key?(:recovery_id)
                   return if Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.private_fields?(payload: item)
                   return if !recovered && Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.private_fields?(payload: item[:content])
@@ -116,7 +114,7 @@ module Legion
                   measurement(row: recovered ? item : item.dig(:content, :evidence), recovered: recovered, index: index)
                 end
 
-                def measurement(row:, recovered:, index:)
+                def measurement(row:, recovered:, index:, **)
                   unless valid_receipt?(row: row, recovered: recovered)
                     log.warn { 'action=review_workflow status=rejected reason=invalid_receipt' }
                     return
@@ -141,7 +139,7 @@ module Legion
                   }
                 end
 
-                def valid_receipt?(row:, recovered:)
+                def valid_receipt?(row:, recovered:, **)
                   return false if Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.private_fields?(payload: row)
 
                   ids = row.values_at(:relationship_id, :synapse_id, :failures, :proposal_id)
@@ -154,7 +152,7 @@ module Legion
                     tasks.all? { |id| id.is_a?(Integer) && id.positive? } && !tasks.include?(row[:recovery_task_id])
                 end
 
-                def public_subject(row:)
+                def public_subject(row:, **)
                   if row[:repository]
                     repo = row[:repository]
                     return repo if repo.is_a?(String) && repo.match?(%r{\A[\w.-]+/[\w.-]+\z})
@@ -169,7 +167,7 @@ module Legion
                   "#{runner}##{operation}"
                 end
 
-                def questions(subject:, entry:, source:, recovered:)
+                def questions(subject:, entry:, source:, recovered:, **)
                   if source == :repository
                     repeat = "Do the same required checks pass or fail on the next independent change in #{subject}?"
                     compare = "Which required checks, if any, fail again on a different revision in #{subject}?"
@@ -183,7 +181,7 @@ module Legion
                   { "repeat_#{entry}" => repeat, "compare_#{entry}" => compare }
                 end
 
-                def observation(record:)
+                def observation(record:, **)
                   count = record.fetch(:failures)
                   if record[:source] == :repository
                     observed = "I found failed required checks on #{count} #{count == 1 ? 'change' : 'changes'} in #{record[:subject]}."
@@ -200,14 +198,14 @@ module Legion
                   observed
                 end
 
-                def hypothesis(record:)
+                def hypothesis(record:, **)
                   return unless record[:predicted_outcome]
 
                   expected = record[:predicted_outcome] == 'success' ? 'success' : 'failure'
                   "The forecast for #{record[:subject]} predicted #{expected}."
                 end
 
-                def comparison(record:)
+                def comparison(record:, **)
                   forecast = { 'failed' => 'failure', 'success' => 'success' }[record[:predicted_outcome]]
                   if record[:observed_outcome]
                     accuracy = record[:challenge_outcome] == 'correct' ? 'correctly' : 'incorrectly'

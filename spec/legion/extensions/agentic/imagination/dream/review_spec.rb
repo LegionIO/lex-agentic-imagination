@@ -19,7 +19,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Client, :isolate
     described_class.new(memory: Legion::Extensions::Agentic::Memory::Trace::Client.new(store: store))
   end
 
-  def observe(text:)
+  def observe(text:, **)
     trace = Legion::Extensions::Agentic::Memory::Trace::Helpers::Trace.new_trace(
       type: :episodic, partition_id: store.partition_id, unresolved: true, content_payload: text
     )
@@ -527,7 +527,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Client, :isolate
         Legion::Settings.with_overlay(extensions: { agentic: { imagination: { dream: policy } } }) { example.run }
       end
 
-      def review(content:)
+      def review(content:, **)
         finding[:content] = content
         client.execute_dream_cycle
       end
@@ -596,7 +596,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Client, :isolate
         finding.merge(weight: 0.8, content: content)
       end
 
-      def offer_findings(items:, recoveries: [])
+      def offer_findings(items:, recoveries: [], **)
         allow(Legion::Extensions::MindGrowth::Runners::DreamIdeation)
           .to receive(:dream_agenda_items).and_return(success: true, items: items, recoveries: recoveries)
       end
@@ -757,7 +757,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Client, :isolate
           stub_const('Legion::Extensions::Agentic::Language::Narrator::Client', narrator)
         end
 
-        def selected_review(choice:, items:, recoveries: [])
+        def selected_review(choice:, items:, recoveries: [], **)
           allow(Legion::Extensions::MindGrowth::Runners::DreamIdeation)
             .to receive(:dream_agenda_items).and_return(success: true, items: items, recoveries: recoveries)
           reply(Legion::JSON.dump({ check: choice }))

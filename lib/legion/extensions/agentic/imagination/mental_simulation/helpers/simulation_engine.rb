@@ -143,8 +143,6 @@ module Legion
                 removed
               end
 
-              private
-
               def prune_oldest_terminal!
                 completed = @simulations.values.select { |sim| %i[completed failed aborted].include?(sim.state) }
                 oldest = completed.min_by(&:created_at)

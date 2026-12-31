@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'legion/logging/helper'
+require 'legion/extensions/agentic/imagination/aurora/helpers/illumination'
 
 module Legion
   module Extensions
@@ -10,6 +11,10 @@ module Legion
           module Runners
             module CognitiveAurora
               include Legion::Logging::Helper
+
+              extend self
+
+              include Legion::Extensions::Agentic::Imagination::Aurora::Helpers::Illumination
               include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers, false) &&
                                                           Legion::Extensions::Helpers.const_defined?(:Lex, false)
 
@@ -18,9 +23,11 @@ module Legion
                                 harmony_score: 0.5, engine: nil, **)
                 names = [type, domain, *Array(contributing_subsystems)]
                 unless names.all? { |value| value.is_a?(Symbol) || (value.is_a?(String) && value.valid_encoding?) }
+                  log.warn { 'action=detect_aurora status=rejected reason=invalid_names' }
                   return { success: false, error: 'Aurora type, domain and subsystems must be names' }
                 end
                 unless [luminosity, harmony_score].all? { |value| value.is_a?(Numeric) && value.real? && value.finite? }
+                  log.warn { 'action=detect_aurora status=rejected reason=invalid_measurements' }
                   return { success: false, error: 'Aurora luminosity and harmony must be finite numbers' }
                 end
 
@@ -32,9 +39,12 @@ module Legion
                   luminosity:              luminosity,
                   harmony_score:           harmony_score
                 )
-                return { success: false, error: 'Unknown aurora type or domain' } unless event
+                unless event
+                  log.warn { 'action=detect_aurora status=rejected reason=unknown_type_or_domain' }
+                  return { success: false, error: 'Unknown aurora type or domain' }
+                end
 
-                log.debug do
+                log.info do
                   "[cognitive_aurora] detected aurora: type=#{type} domain=#{domain} " \
                     "luminosity=#{luminosity.round(2)} harmony=#{harmony_score.round(2)} " \
                     "id=#{event.id}"
@@ -52,7 +62,7 @@ module Legion
                 target_engine.fade_all!
                 after_count = target_engine.brilliant_events.size
 
-                log.debug { "[cognitive_aurora] fade_all: brilliant #{before_count} -> #{after_count}" }
+                log.info { "[cognitive_aurora] fade_all: brilliant #{before_count} -> #{after_count}" }
                 { success: true, faded: true, brilliant_before: before_count, brilliant_after: after_count }
               rescue IOError, SystemCallError => e
                 handle_exception(e, level: :error, operation: :fade_all)
@@ -60,7 +70,10 @@ module Legion
               end
 
               def list_brilliant(limit: 10, engine: nil, **)
-                return { success: false, error: 'limit must be a nonnegative integer' } unless limit.is_a?(Integer) && limit >= 0
+                unless limit.is_a?(Integer) && limit >= 0
+                  log.warn { 'action=list_brilliant status=rejected reason=invalid_limit' }
+                  return { success: false, error: 'limit must be a nonnegative integer' }
+                end
 
                 target_engine = engine || default_engine
                 events = target_engine.brilliant_events.sort_by { |e| -e.luminosity }.first(limit)
@@ -86,12 +99,6 @@ module Legion
               rescue IOError, SystemCallError => e
                 handle_exception(e, level: :error, operation: :aurora_status)
                 { success: false, error: e.message }
-              end
-
-              private
-
-              def default_engine
-                @default_engine ||= Legion::Extensions::Agentic::Imagination::Aurora::Helpers::AuroraEngine.new
               end
             end
           end

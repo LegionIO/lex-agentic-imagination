@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'legion/logging/helper'
+require 'legion/extensions/agentic/imagination/constellation/helpers/navigation'
 
 module Legion
   module Extensions
@@ -10,6 +11,8 @@ module Legion
           module Runners
             module CognitiveConstellation
               include Legion::Logging::Helper
+              include Legion::Extensions::Agentic::Imagination::Constellation::Helpers::Navigation
+
               extend self
 
               def discover_star(name:, domain:, content:,
@@ -17,7 +20,7 @@ module Legion
                 eng  = resolve_engine(engine)
                 star = eng.discover_star(name: name, domain: domain, content: content,
                                          magnitude: magnitude, spectral_class: spectral_class)
-                log.debug { 'action=discover_star status=completed' }
+                log.info { 'action=discover_star status=completed' }
                 { success: true, star: star.to_h }
               rescue ArgumentError => e
                 handle_exception(e, level: :warn, operation: :discover_star)
@@ -28,7 +31,7 @@ module Legion
                 eng = resolve_engine(engine)
                 con = eng.form_constellation(name: name, pattern_type: pattern_type,
                                              star_ids: star_ids)
-                log.debug { "action=form_constellation stars=#{star_ids.size}" }
+                log.info { "action=form_constellation stars=#{star_ids.size}" }
                 { success: true, constellation: con.to_h }
               rescue ArgumentError => e
                 handle_exception(e, level: :warn, operation: :form_constellation)
@@ -69,16 +72,6 @@ module Legion
               end
 
               include Legion::Extensions::Helpers::Lex if defined?(Legion::Extensions::Helpers::Lex)
-
-              private
-
-              def resolve_engine(engine)
-                engine || default_engine
-              end
-
-              def default_engine
-                @default_engine ||= Legion::Extensions::Agentic::Imagination::Constellation::Helpers::SkyEngine.new
-              end
             end
           end
         end

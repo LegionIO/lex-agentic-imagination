@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'legion/logging'
+require 'legion/extensions/agentic/imagination/mental_simulation/helpers/simulation_lifecycle'
 require 'legion/extensions/agentic/imagination/settings'
 require 'legion/extensions/agentic/imagination/mental_simulation/helpers/simulation_engine'
 
@@ -12,20 +13,19 @@ module Legion
           module Runners
             module MentalSimulation
               include Legion::Logging::Helper
-              extend self
+              include Legion::Extensions::Agentic::Imagination::MentalSimulation::Helpers::SimulationLifecycle
 
-              ENGINE_INIT_LOCK = Mutex.new
-              private_constant :ENGINE_INIT_LOCK
+              extend self
 
               def create_mental_simulation(label:, domain:, **)
                 sim = engine.create_simulation(label: label, domain: domain)
                 unless sim
                   max = Legion::Extensions::Agentic::Imagination.settings[:mental_simulation][:max_simulations]
-                  log.debug { "action=create_mental_simulation status=skipped reason=capacity limit=#{max}" }
+                  log.warn { "action=create_mental_simulation status=skipped reason=capacity limit=#{max}" }
                   return { success: false, error: :max_simulations_reached, max: max }
                 end
 
-                log.debug { "[mental_simulation] created simulation id=#{sim.id[0..7]} label=#{label} domain=#{domain}" }
+                log.info { "[mental_simulation] created simulation id=#{sim.id[0..7]} domain=#{domain}" }
                 { simulation_id: sim.id, label: sim.label, domain: sim.domain, state: sim.state }
               end
 
@@ -43,7 +43,7 @@ module Legion
                   preconditions:     preconditions,
                   postconditions:    postconditions
                 )
-                log.debug { "[mental_simulation] add_step sim=#{simulation_id[0..7]} action=#{action} result=#{result[:added]}" }
+                log.info { "[mental_simulation] add_step sim=#{simulation_id[0..7]} result=#{result[:added]}" }
                 result
               end
 
@@ -90,7 +90,7 @@ module Legion
 
               def prune_completed(**)
                 pruned = engine.prune_simulations
-                log.debug { "[mental_simulation] pruned #{pruned} completed simulations" }
+                log.info { "[mental_simulation] pruned #{pruned} completed simulations" }
                 { success: true, pruned: pruned }
               end
 
@@ -98,14 +98,6 @@ module Legion
                 stats = engine.to_h.except(:simulations)
                 log.debug { "[mental_simulation] stats total=#{stats[:total_simulations]}" }
                 stats
-              end
-
-              private
-
-              def engine(**)
-                @engine || ENGINE_INIT_LOCK.synchronize do
-                  @engine ||= Legion::Extensions::Agentic::Imagination::MentalSimulation::Helpers::SimulationEngine.new
-                end
               end
             end
           end

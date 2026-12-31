@@ -15,7 +15,7 @@ module Legion
 
               def store(simulation)
                 @simulations << simulation
-                @simulations = @simulations.last(Constants::MAX_SIMULATIONS)
+                @simulations = @simulations.last(Legion::Extensions::Agentic::Imagination::Imagery::Helpers::Constants::MAX_SIMULATIONS)
                 simulation
               end
 
@@ -23,7 +23,7 @@ module Legion
                 @simulations.find { |s| s[:simulation_id] == simulation_id }
               end
 
-              def recent(limit: 10)
+              def recent(limit: 10, **)
                 @simulations.last(limit)
               end
 
@@ -36,7 +36,7 @@ module Legion
                             .sort_by { |s| -(s.dig(:recommendation, :composite) || 0) }
               end
 
-              def accuracy_check(simulation_id, actual_outcome:)
+              def accuracy_check(simulation_id, actual_outcome:, **)
                 sim = get(simulation_id)
                 return nil unless sim
 
@@ -60,8 +60,6 @@ module Legion
               def clear
                 @simulations.clear
               end
-
-              private
 
               def outcome_matches?(simulation, actual)
                 recommended = simulation.dig(:recommendation, :action)

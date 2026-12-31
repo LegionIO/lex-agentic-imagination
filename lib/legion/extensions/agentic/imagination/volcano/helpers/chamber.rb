@@ -11,7 +11,7 @@ module Legion
             class Chamber
               attr_reader :chamber_id, :name, :temperature, :structural_integrity, :magma_deposits, :eruption_count
 
-              def initialize(name:, temperature: 0.5, structural_integrity: 1.0)
+              def initialize(name:, temperature: 0.5, structural_integrity: 1.0, **)
                 @chamber_id          = SecureRandom.uuid
                 @name                = name
                 @temperature         = temperature.clamp(0.0, 1.0)
@@ -22,7 +22,7 @@ module Legion
               end
 
               def add_magma(magma)
-                raise ArgumentError, 'magma must be a Magma instance' unless magma.is_a?(Magma)
+                raise ArgumentError, 'magma must be a Magma instance' unless magma.is_a?(Legion::Extensions::Agentic::Imagination::Volcano::Helpers::Magma)
 
                 @magma_deposits << magma
                 @temperature = [@temperature + 0.05, 1.0].min
@@ -50,19 +50,21 @@ module Legion
                   chamber_id:      @chamber_id,
                   eruption_type:   eruption_type,
                   intensity:       intensity.round(10),
-                  intensity_label: Constants.label_for(Constants::INTENSITY_LABELS, intensity),
+                  intensity_label: Legion::Extensions::Agentic::Imagination::Volcano::Helpers::Constants.label_for(
+                    Legion::Extensions::Agentic::Imagination::Volcano::Helpers::Constants::INTENSITY_LABELS, intensity
+                  ),
                   magma_count:     critical.size,
                   domains:         critical.map(&:domain).uniq,
                   erupted_at:      Time.now.utc
                 }
               end
 
-              def reinforce!(amount: 0.1)
+              def reinforce!(amount: 0.1, **)
                 @structural_integrity = [@structural_integrity + amount, 1.0].min
                 @structural_integrity
               end
 
-              def degrade!(amount: 0.05)
+              def degrade!(amount: 0.05, **)
                 @structural_integrity = [@structural_integrity - amount, 0.0].max
                 @structural_integrity
               end
@@ -104,15 +106,13 @@ module Legion
                 }
               end
 
-              private
-
               def determine_eruption_type(critical_deposits)
                 type_counts = critical_deposits.each_with_object(Hash.new(0)) do |m, counts|
                   counts[m.magma_type] += 1
                 end
 
                 dominant = type_counts.max_by { |_type, count| count }&.first
-                ERUPTION_TYPE_MAP.fetch(dominant, :breakthrough)
+                Legion::Extensions::Agentic::Imagination::Volcano::Helpers::Chamber::ERUPTION_TYPE_MAP.fetch(dominant, :breakthrough)
               end
             end
           end

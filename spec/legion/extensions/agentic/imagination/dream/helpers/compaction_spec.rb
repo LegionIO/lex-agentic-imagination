@@ -35,14 +35,14 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Compact
     end
   end
 
-  def notes(count:)
+  def notes(count:, **)
     Array.new(count) do |i|
       { trace_id: "trace-#{i}", created_at: Time.utc(2026, 1, 1) + i,
         domain_tags: ['dream:curious'], content_payload: { dream_agenda: :curious, description: "note #{i}", source: :llm } }
     end
   end
 
-  def run_cycle(rows:)
+  def run_cycle(rows:, **)
     described_class.new(scope: scope).run(traces: rows)
   end
 

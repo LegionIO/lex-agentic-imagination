@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'legion/logging/helper'
+require 'legion/extensions/agentic/imagination/origami/helpers/folding'
 
 module Legion
   module Extensions
@@ -10,6 +11,8 @@ module Legion
           module Runners
             module CognitiveOrigami
               include Legion::Logging::Helper
+              include Legion::Extensions::Agentic::Imagination::Origami::Helpers::Folding
+
               extend self
 
               include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers, false) &&
@@ -18,7 +21,7 @@ module Legion
               def create(domain:, content:, id: nil, engine: nil, **)
                 eng = engine || default_engine
                 figure = eng.create_figure(id: id, domain: domain, content: content)
-                log.debug { "[cognitive_origami] create: id=#{figure.id[0..7]} domain=#{domain}" }
+                log.info { "[cognitive_origami] create: id=#{figure.id[0..7]} domain=#{domain}" }
                 { success: true, figure: figure.to_h }
               rescue ArgumentError => e
                 handle_exception(e, level: :warn, operation: :create)
@@ -28,7 +31,7 @@ module Legion
               def fold(id:, fold_type:, axis:, engine: nil, **)
                 eng = engine || default_engine
                 result = eng.fold_figure(id: id, fold_type: fold_type, axis: axis)
-                log.debug { "action=fold success=#{result[:success]} folds=#{result[:fold_count]}" }
+                log.info { "action=fold success=#{result[:success]} folds=#{result[:fold_count]}" }
                 result
               rescue ArgumentError => e
                 handle_exception(e, level: :warn, operation: :fold)
@@ -38,7 +41,7 @@ module Legion
               def unfold(id:, engine: nil, **)
                 eng = engine || default_engine
                 result = eng.unfold_figure(id: id)
-                log.debug { "action=unfold success=#{result[:success]} folds=#{result[:fold_count]}" }
+                log.info { "action=unfold success=#{result[:success]} folds=#{result[:fold_count]}" }
                 result
               rescue ArgumentError => e
                 handle_exception(e, level: :warn, operation: :unfold)
@@ -63,12 +66,6 @@ module Legion
               rescue ArgumentError => e
                 handle_exception(e, level: :warn, operation: :origami_status)
                 { success: false, error: e.message }
-              end
-
-              private
-
-              def default_engine
-                @default_engine ||= Legion::Extensions::Agentic::Imagination::Origami::Helpers::OrigamiEngine.new
               end
             end
           end

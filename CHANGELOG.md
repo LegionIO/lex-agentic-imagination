@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## [0.1.37] - 2026-12-31
+
+### Fixed
+- Keep runner implementation with domain Helpers while preserving operation names, client state, Dream phase outcomes and local timer policy. Remove explicit private visibility and accept extra keyword context without removing positional compatibility.
+- Restore the default Liminal engine, expose the actual injected Lucidity engine and correct existing cross-module calls to their real recipients. Forecast handoff requires explicit measurements instead of inventing missing values.
+- Return typed failures for invalid Imagery mode or risk without writing simulation history. Keep existing valid simulation results.
+- Make mutation completions visible at info and validation/storage failures visible through native warning/error handling. Retain debug detail and canonical model-call events without logging prompt text in operation summaries.
+- Re-enable runner-return and actor-interval lint checks, remove redundant actor test stubs, and use gem-rooted requires and full owned constant paths. Persistence regressions use the native Data lifecycle and named model without passing database handles.
+
 ## [0.1.36] - 2026-12-31
 
 ### Fixed

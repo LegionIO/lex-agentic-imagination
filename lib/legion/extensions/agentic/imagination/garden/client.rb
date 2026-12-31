@@ -6,7 +6,7 @@ module Legion
       module Imagination
         module Garden
           class Client
-            include Runners::CognitiveGarden
+            include Legion::Extensions::Agentic::Imagination::Garden::Runners::CognitiveGarden
           end
         end
       end

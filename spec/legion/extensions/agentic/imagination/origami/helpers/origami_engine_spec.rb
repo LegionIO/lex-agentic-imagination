@@ -3,7 +3,7 @@
 RSpec.describe Legion::Extensions::Agentic::Imagination::Origami::Helpers::OrigamiEngine do
   let(:engine) { described_class.new }
 
-  def create_fig(domain: 'science', content: 'quantum entanglement', id: nil)
+  def create_fig(domain: 'science', content: 'quantum entanglement', id: nil, **)
     engine.create_figure(domain: domain, content: content, id: id)
   end
 

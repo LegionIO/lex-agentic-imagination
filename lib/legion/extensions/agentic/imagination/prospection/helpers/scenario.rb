@@ -9,7 +9,7 @@ module Legion
         module Prospection
           module Helpers
             class Scenario
-              include Constants
+              include Legion::Extensions::Agentic::Imagination::Prospection::Helpers::Constants
 
               attr_reader :id, :domain, :description, :time_horizon, :predicted_valence,
                           :predicted_arousal, :confidence, :vividness, :created_at,
@@ -20,11 +20,12 @@ module Legion
                 @id                = SecureRandom.uuid
                 @domain            = domain
                 @description       = description
-                @time_horizon      = [time_horizon.to_f, MAX_TIME_HORIZON].min
+                @time_horizon      = [time_horizon.to_f, Legion::Extensions::Agentic::Imagination::Prospection::Helpers::Constants::MAX_TIME_HORIZON].min
                 @predicted_valence = predicted_valence.clamp(-1.0, 1.0)
                 @predicted_arousal = predicted_arousal.clamp(0.0, 1.0)
-                @confidence        = (confidence || DEFAULT_CONFIDENCE).clamp(0.0, 1.0)
-                @vividness         = DEFAULT_VIVIDNESS
+                @confidence        = (confidence || Legion::Extensions::Agentic::Imagination::Prospection::Helpers::Constants::DEFAULT_CONFIDENCE).clamp(0.0,
+                                                                                                                                                         1.0)
+                @vividness         = Legion::Extensions::Agentic::Imagination::Prospection::Helpers::Constants::DEFAULT_VIVIDNESS
                 @created_at        = Time.now.utc
                 @actual_valence    = nil
                 @actual_arousal    = nil
@@ -32,46 +33,47 @@ module Legion
               end
 
               def temporal_discount
-                1.0 - (TEMPORAL_DISCOUNT_RATE * @time_horizon).clamp(0.0, 0.9)
+                1.0 - (Legion::Extensions::Agentic::Imagination::Prospection::Helpers::Constants::TEMPORAL_DISCOUNT_RATE * @time_horizon).clamp(0.0, 0.9)
               end
 
               def corrected_valence
-                @predicted_valence * IMPACT_BIAS_CORRECTION * temporal_discount
+                @predicted_valence * Legion::Extensions::Agentic::Imagination::Prospection::Helpers::Constants::IMPACT_BIAS_CORRECTION * temporal_discount
               end
 
               def corrected_arousal
-                @predicted_arousal * IMPACT_BIAS_CORRECTION * temporal_discount
+                @predicted_arousal * Legion::Extensions::Agentic::Imagination::Prospection::Helpers::Constants::IMPACT_BIAS_CORRECTION * temporal_discount
               end
 
               def label
-                VALENCE_LABELS.each do |range, lbl|
+                Legion::Extensions::Agentic::Imagination::Prospection::Helpers::Constants::VALENCE_LABELS.each do |range, lbl|
                   return lbl if range.cover?(corrected_valence)
                 end
                 :ambivalent
               end
 
               def confidence_label
-                CONFIDENCE_LABELS.each do |range, lbl|
+                Legion::Extensions::Agentic::Imagination::Prospection::Helpers::Constants::CONFIDENCE_LABELS.each do |range, lbl|
                   return lbl if range.cover?(@confidence)
                 end
                 :speculative
               end
 
               def decay
-                @confidence = (@confidence - SCENARIO_DECAY).clamp(0.0, 1.0)
-                @vividness  = (@vividness - SCENARIO_DECAY).clamp(0.0, 1.0)
+                @confidence = (@confidence - Legion::Extensions::Agentic::Imagination::Prospection::Helpers::Constants::SCENARIO_DECAY).clamp(0.0, 1.0)
+                @vividness  = (@vividness - Legion::Extensions::Agentic::Imagination::Prospection::Helpers::Constants::SCENARIO_DECAY).clamp(0.0, 1.0)
               end
 
               def reinforce_vividness(amount)
-                @vividness = (@vividness + (VIVIDNESS_ALPHA * amount)).clamp(0.0, 1.0)
+                @vividness = (@vividness + (Legion::Extensions::Agentic::Imagination::Prospection::Helpers::Constants::VIVIDNESS_ALPHA * amount)).clamp(0.0,
+                                                                                                                                                        1.0)
               end
 
               def apply_focalism_discount
-                @predicted_valence *= (1.0 - FOCALISM_DISCOUNT)
-                @predicted_arousal *= (1.0 - FOCALISM_DISCOUNT)
+                @predicted_valence *= (1.0 - Legion::Extensions::Agentic::Imagination::Prospection::Helpers::Constants::FOCALISM_DISCOUNT)
+                @predicted_arousal *= (1.0 - Legion::Extensions::Agentic::Imagination::Prospection::Helpers::Constants::FOCALISM_DISCOUNT)
               end
 
-              def resolve(actual_valence:, actual_arousal:)
+              def resolve(actual_valence:, actual_arousal:, **)
                 @actual_valence = actual_valence.clamp(-1.0, 1.0)
                 @actual_arousal = actual_arousal.clamp(0.0, 1.0)
                 @resolved_at    = Time.now.utc

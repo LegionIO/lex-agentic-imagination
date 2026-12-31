@@ -181,8 +181,6 @@ module Legion
                 }
               end
 
-              private
-
               def apply_distance_discount(vividness, temporal_distance)
                 discount = temporal_distance.to_f * Legion::Extensions::Agentic::Imagination.settings[:time_travel][:temporal_discount]
                 vividness.to_f - discount

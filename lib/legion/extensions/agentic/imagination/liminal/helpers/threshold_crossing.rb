@@ -9,17 +9,18 @@ module Legion
         module Liminal
           module Helpers
             class ThresholdCrossing
-              include Constants
+              include Legion::Extensions::Agentic::Imagination::Liminal::Helpers::Constants
 
               attr_reader :id, :origin, :destination, :domain, :phase,
                           :ambiguity, :creative_potential, :progress,
                           :quality, :created_at, :ticks_in_liminal
               attr_accessor :status
 
-              def initialize(origin:, destination:, domain: :general, ambiguity: DEFAULT_AMBIGUITY)
+              def initialize(origin:, destination:, domain: :general,
+                             ambiguity: Legion::Extensions::Agentic::Imagination::Liminal::Helpers::Constants::DEFAULT_AMBIGUITY, **)
                 @id = SecureRandom.uuid
-                @origin = valid_state(origin, ORIGIN_STATES)
-                @destination = valid_state(destination, DESTINATION_STATES)
+                @origin = valid_state(origin, Legion::Extensions::Agentic::Imagination::Liminal::Helpers::Constants::ORIGIN_STATES)
+                @destination = valid_state(destination, Legion::Extensions::Agentic::Imagination::Liminal::Helpers::Constants::DESTINATION_STATES)
                 @domain = domain.to_sym
                 @ambiguity = ambiguity.to_f.clamp(0.0, 1.0).round(10)
                 @creative_potential = compute_creative_potential
@@ -35,7 +36,7 @@ module Legion
                 return self if @status == :completed
 
                 @ticks_in_liminal += 1
-                @progress = (@progress + CRYSTALLIZATION_RATE).clamp(0.0, 1.0).round(10)
+                @progress = (@progress + Legion::Extensions::Agentic::Imagination::Liminal::Helpers::Constants::CRYSTALLIZATION_RATE).clamp(0.0, 1.0).round(10)
                 update_phase!
                 update_ambiguity!
                 @creative_potential = compute_creative_potential
@@ -43,15 +44,16 @@ module Legion
               end
 
               def dissolve!
-                @ambiguity = (@ambiguity + DISSOLUTION_RATE).clamp(0.0, 1.0).round(10)
+                @ambiguity = (@ambiguity + Legion::Extensions::Agentic::Imagination::Liminal::Helpers::Constants::DISSOLUTION_RATE).clamp(0.0, 1.0).round(10)
                 @creative_potential = compute_creative_potential
                 @quality = :dissolving
                 self
               end
 
               def crystallize!
-                @ambiguity = (@ambiguity - AMBIGUITY_RESOLUTION).clamp(0.0, 1.0).round(10)
-                @progress = (@progress + CRYSTALLIZATION_RATE).clamp(0.0, 1.0).round(10)
+                @ambiguity = (@ambiguity - Legion::Extensions::Agentic::Imagination::Liminal::Helpers::Constants::AMBIGUITY_RESOLUTION).clamp(0.0,
+                                                                                                                                              1.0).round(10)
+                @progress = (@progress + Legion::Extensions::Agentic::Imagination::Liminal::Helpers::Constants::CRYSTALLIZATION_RATE).clamp(0.0, 1.0).round(10)
                 @quality = :crystallizing
                 update_phase!
                 self
@@ -69,12 +71,26 @@ module Legion
               def liminal? = @phase == :margin && @status == :active
               def separated? = @phase == :separation
               def incorporated? = @status == :completed
-              def peak_liminality? = @ambiguity >= LIMINAL_PEAK
-              def fertile? = @creative_potential >= CREATIVE_POTENTIAL_PEAK
+              def peak_liminality? = @ambiguity >= Legion::Extensions::Agentic::Imagination::Liminal::Helpers::Constants::LIMINAL_PEAK
+              def fertile? = @creative_potential >= Legion::Extensions::Agentic::Imagination::Liminal::Helpers::Constants::CREATIVE_POTENTIAL_PEAK
 
-              def ambiguity_label = Constants.label_for(AMBIGUITY_LABELS, @ambiguity)
-              def potential_label = Constants.label_for(POTENTIAL_LABELS, @creative_potential)
-              def progress_label = Constants.label_for(PROGRESS_LABELS, @progress)
+              def ambiguity_label
+                Legion::Extensions::Agentic::Imagination::Liminal::Helpers::Constants.label_for(
+                  Legion::Extensions::Agentic::Imagination::Liminal::Helpers::Constants::AMBIGUITY_LABELS, @ambiguity
+                )
+              end
+
+              def potential_label
+                Legion::Extensions::Agentic::Imagination::Liminal::Helpers::Constants.label_for(
+                  Legion::Extensions::Agentic::Imagination::Liminal::Helpers::Constants::POTENTIAL_LABELS, @creative_potential
+                )
+              end
+
+              def progress_label
+                Legion::Extensions::Agentic::Imagination::Liminal::Helpers::Constants.label_for(
+                  Legion::Extensions::Agentic::Imagination::Liminal::Helpers::Constants::PROGRESS_LABELS, @progress
+                )
+              end
 
               def to_h
                 {
@@ -99,27 +115,26 @@ module Legion
                 }
               end
 
-              private
-
               def compute_creative_potential
-                peak_dist = (@ambiguity - CREATIVE_POTENTIAL_PEAK).abs
+                peak_dist = (@ambiguity - Legion::Extensions::Agentic::Imagination::Liminal::Helpers::Constants::CREATIVE_POTENTIAL_PEAK).abs
                 (1.0 - peak_dist).clamp(0.0, 1.0).round(10)
               end
 
               def update_phase!
-                if @progress >= INCORPORATION_THRESHOLD
+                if @progress >= Legion::Extensions::Agentic::Imagination::Liminal::Helpers::Constants::INCORPORATION_THRESHOLD
                   @phase = :incorporation
                   complete!
-                elsif @progress >= SEPARATION_THRESHOLD
+                elsif @progress >= Legion::Extensions::Agentic::Imagination::Liminal::Helpers::Constants::SEPARATION_THRESHOLD
                   @phase = :margin
                 end
               end
 
               def update_ambiguity!
                 if @phase == :margin
-                  @ambiguity = (@ambiguity + AMBIGUITY_GROWTH).clamp(0.0, 1.0).round(10)
+                  @ambiguity = (@ambiguity + Legion::Extensions::Agentic::Imagination::Liminal::Helpers::Constants::AMBIGUITY_GROWTH).clamp(0.0, 1.0).round(10)
                 elsif @phase == :incorporation
-                  @ambiguity = (@ambiguity - AMBIGUITY_RESOLUTION).clamp(0.0, 1.0).round(10)
+                  @ambiguity = (@ambiguity - Legion::Extensions::Agentic::Imagination::Liminal::Helpers::Constants::AMBIGUITY_RESOLUTION).clamp(0.0,
+                                                                                                                                                1.0).round(10)
                 end
               end
 

@@ -11,10 +11,10 @@ module Legion
             class Magma
               attr_reader :magma_id, :magma_type, :domain, :content, :source, :created_at, :pressure
 
-              def initialize(magma_type:, domain:, content:, source:, pressure: 0.0)
-                unless Constants::MAGMA_TYPES.include?(magma_type)
+              def initialize(magma_type:, domain:, content:, source:, pressure: 0.0, **)
+                unless Legion::Extensions::Agentic::Imagination::Volcano::Helpers::Constants::MAGMA_TYPES.include?(magma_type)
                   raise ArgumentError, "unknown magma_type: #{magma_type.inspect}; " \
-                                       "must be one of #{Constants::MAGMA_TYPES.inspect}"
+                                       "must be one of #{Legion::Extensions::Agentic::Imagination::Volcano::Helpers::Constants::MAGMA_TYPES.inspect}"
                 end
 
                 @magma_id   = SecureRandom.uuid
@@ -26,19 +26,19 @@ module Legion
                 @created_at = Time.now.utc
               end
 
-              def pressurize!(rate: Constants::PRESSURE_RATE)
+              def pressurize!(rate: Legion::Extensions::Agentic::Imagination::Volcano::Helpers::Constants::PRESSURE_RATE, **)
                 @pressure = (@pressure + rate).clamp(0.0, 1.0)
                 @pressure
               end
 
-              def release!(amount:)
+              def release!(amount:, **)
                 released  = [amount, @pressure].min
                 @pressure = (@pressure - released).clamp(0.0, 1.0)
                 released
               end
 
               def critical?
-                @pressure >= Constants::ERUPTION_THRESHOLD
+                @pressure >= Legion::Extensions::Agentic::Imagination::Volcano::Helpers::Constants::ERUPTION_THRESHOLD
               end
 
               def dormant?
@@ -46,7 +46,9 @@ module Legion
               end
 
               def pressure_label
-                Constants.label_for(Constants::PRESSURE_LABELS, @pressure)
+                Legion::Extensions::Agentic::Imagination::Volcano::Helpers::Constants.label_for(
+                  Legion::Extensions::Agentic::Imagination::Volcano::Helpers::Constants::PRESSURE_LABELS, @pressure
+                )
               end
 
               def to_h

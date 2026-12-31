@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-require 'sequel'
-require 'sequel/extensions/migration'
 require 'timeout'
 
 RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Runners::DreamCycle, :isolated_dream_journal do
@@ -181,18 +179,23 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Runners::DreamCy
     end
 
     context 'when the local Memory connection is interrupted' do
-      let(:db) { Sequel.sqlite }
-      let(:trace_rows) { Legion::Data::Model::Local::Memory::Trace.on(database: db) }
+      let(:trace_rows) { Legion::Data::Model::Local::Memory::Trace.on }
       let(:write_conflict) { Legion::Extensions::Agentic::Memory::Trace::Helpers::LocalPersistence::WriteConflict }
 
-      before do
-        root = Gem.loaded_specs.fetch('lex-agentic-memory').full_gem_path
-        migrations = File.join(root, 'lib/legion/extensions/agentic/memory/trace/local_migrations')
-        Sequel::TimestampMigrator.new(db, migrations).run
-        allow(Legion::Data::Local).to receive_messages(connected?: true, connection: db)
-      end
+      around do |example|
+        raise 'persistence fixture requires an unused local store' if Legion::Data::Local.connected?
 
-      after { db.disconnect }
+        Dir.mktmpdir('dream-memory') do |directory|
+          root = Gem.loaded_specs.fetch('lex-agentic-memory').full_gem_path
+          Legion::Data::Local.register_migrations(name: :memory, path: File.join(root, 'lib/legion/extensions/agentic/memory/trace/local_migrations'))
+          Legion::Settings.with_overlay(data: { log: false, local: { query_log: false } }) do
+            Legion::Data::Local.setup(database: File.join(directory, 'memory.sqlite3'))
+            example.run
+          ensure
+            Legion::Data::Local.shutdown
+          end
+        end
+      end
 
       def interrupt_hosted_flush
         allow(described_class).to receive(:memory).and_return(memory_client)

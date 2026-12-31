@@ -6,11 +6,11 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Volcano::Helpers::Chamb
 
   let(:chamber) { described_class.new(name: 'test_chamber') }
 
-  def build_magma(type: :suppression, pressure: 0.0)
+  def build_magma(type: :suppression, pressure: 0.0, **)
     magma_class.new(magma_type: type, domain: :test, content: 'x', source: 'y', pressure: pressure)
   end
 
-  def critical_magma(type: :suppression)
+  def critical_magma(type: :suppression, **)
     m = build_magma(type: type)
     m.pressurize!(rate: constants::ERUPTION_THRESHOLD)
     m
