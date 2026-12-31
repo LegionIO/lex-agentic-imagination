@@ -402,8 +402,10 @@ An uncertain submission returns `busy` with reason `unknown_dispatch` and
 retains the receipt across restart. Time passing, new notes and another process
 do not authorize a repeat. Reconcile the original submission before retrying.
 Writers sharing this directory must all understand these receipts. Quiesce older
-compaction writers before upgrading or restoring an older package; they ignore
-in-flight claims once the file lock is released. The recovery checks cover process
+compaction writers before upgrading or restoring an older package. Writers before
+0.1.34 ignore in-flight claims once the file lock is released; 0.1.34 can discard
+a completed claim when its selected window changes. All writers sharing recovery
+must use 0.1.35 or later. The recovery checks cover process
 restart, not machine failure or power-loss guarantees.
 When the host verifies the same owner, machine and Memory partition in
 agent and infra modes, the later checkpoint applies to the legacy notes
