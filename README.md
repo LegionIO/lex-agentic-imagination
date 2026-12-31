@@ -5,7 +5,7 @@ Domain consolidation gem for imagination, creativity, and offline simulation. Bu
 ## Overview
 
 **Gem**: `lex-agentic-imagination`
-**Version**: 0.1.35
+**Version**: 0.1.36
 **Namespace**: `Legion::Extensions::Agentic::Imagination`
 
 Imagination disables remote invocation and MCP tool discovery at the extension
@@ -89,7 +89,11 @@ for approved goals. A public dream cannot dispatch a tool or act for a person.
 Routing and provider errors propagate to the caller. When the model returns
 both agenda lines and a reflection, one inference supplies both phases.
 A completed agenda without a reflection falls back to a separate journal
-request. Both paths prepare the journal before writing agenda traces. The cycle accepts
+request. Both paths prepare the journal before writing agenda traces. At the
+prepared-reply boundary, an explicitly supplied nil, blank, non-text or invalidly
+encoded reflection defers without another request. An omitted prepared value
+keeps the normal journal request. Valid completed prose rejected by screening
+retains the configured bounded recovery policy. The cycle accepts
 assistant text only when the response has no tool calls and its stop reason
 is `end_turn` or `stop_sequence`. A partial or empty agenda or journal reply
 defers the cycle without marking evidence as reviewed. An incomplete

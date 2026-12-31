@@ -570,9 +570,12 @@ module Legion
                 return { status: :skipped } if data[:empty_review]
                 return { status: :skipped } unless Legion::Extensions::Agentic::Imagination.settings[:dream][:journal_enabled]
 
+                supplied = data.key?(:combined_narrative)
                 narrative = data.delete(:combined_narrative)
                 preview = data.merge(agenda_snapshot: dreams.agenda.dup)
-                if narrative
+                if supplied
+                  return { status: :deferred, reason: :empty_journal } unless narrative.is_a?(String) && narrative.valid_encoding? && !narrative.strip.empty?
+
                   log.info { "action=prepare_journal status=prepared source=agenda response_bytes=#{narrative.bytesize}" }
                 else
                   return { status: :skipped } unless Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnhancer.available?

@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.1.36] - 2026-12-31
+
+### Fixed
+- Defer an explicitly supplied nil, blank or malformed prepared reflection before requesting narration or a replacement. Keep the normal journal request when the reflection is omitted and preserve bounded recovery for completed prose rejected by screening.
+- Exercise the real Narrator client, journal and Memory through the prepared-reply consumer in the full suite. Declare its test dependency and qualify CI/security against the corrected Language producer and its paired inputs.
+
 ## [0.1.35] - 2026-12-31
 
 ### Fixed

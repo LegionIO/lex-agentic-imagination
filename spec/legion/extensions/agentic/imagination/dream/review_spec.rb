@@ -53,13 +53,18 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Client, :isolate
           proposal: { field: :next_checks, index: 0 } }
       end
     end
+    not_prepared = Object.new.freeze
     narrator = Class.new do
-      def narrate(cognitive_state:, prepared_narrative: nil, prior_narrations: nil, **)
+      define_method(:narrate) do |cognitive_state:, prepared_narrative: not_prepared, prior_narrations: nil, **|
         evidence = cognitive_state.fetch(:evidence)
         raise 'Missing dream context' unless cognitive_state[:source] == :dream && evidence[:observations].any?
         raise 'Missing proposed check' unless evidence[:next_checks].any?
 
-        return generate_narration(evidence: evidence, prior: prior_narrations) if prepared_narrative.nil?
+        return generate_narration(evidence: evidence, prior: prior_narrations) if prepared_narrative.equal?(not_prepared)
+        unless prepared_narrative.is_a?(String) && prepared_narrative.valid_encoding? && !prepared_narrative.strip.empty?
+          return { success: false, status: :deferred, reason: :unusable_narration }
+        end
+
         return { success: false, status: :deferred, reason: :unusable_narration } if prepared_narrative == 'rejected reply'
         return { success: false, status: :skipped, reason: :repeated_dream } if prior_narrations.any? { |prior| prior.casecmp?(prepared_narrative) }
 
@@ -69,6 +74,67 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Client, :isolate
     narrator.define_method(:generate_narration, &generate) if generate
     stub_const('Legion::Extensions::Agentic::Self::Reflection::Client', reflector)
     stub_const('Legion::Extensions::Agentic::Language::Narrator::Client', narrator)
+  end
+
+  it 'uses the real prepared narrator once and refuses unusable supplied replies without advancing material' do
+    reader, writer = IO.pipe
+    process = Process.fork do
+      reader.close
+      begin
+        # Load the optional owner in this process so other standalone examples
+        # retain their original optional-extension boundary.
+        require 'legion/extensions/agentic/language/narrator/client'
+        journal = Legion::Extensions::Agentic::Language::Narrator::Helpers::Journal.new
+        narrator = Legion::Extensions::Agentic::Language::Narrator::Client.new(journal: journal)
+        allow(Legion::Extensions::Agentic::Language::Narrator::Client).to receive(:new).and_return(narrator)
+        session = client
+        observe(text: first)
+        reply(joint)
+        result = session.execute_dream_cycle
+        expect(result).to include(success: true, status: :completed)
+        expect(result.dig(:phases, :dream_narration)).to include(success: true, source: :journal, narrative: reflection)
+        expect(journal.entries.size).to eq(1)
+        expect(store.count).to eq(2)
+
+        observe(text: second)
+        data = {}
+        session.phase_memory_audit(data: data)
+        draft = session.dream_store
+        draft.add_agenda_item(type: :curious, content: { description: check }, weight: 0.8)
+        files = Dir.glob(File.join(directory, 'dream-*.md')).to_h { |path| [path, File.binread(path)] }
+        traces = store.all_traces
+        invalid = "\xFF".dup.force_encoding('UTF-8')
+        [nil, '', " \n", false, invalid].each do |supplied|
+          prepared = session.send(:prepare_journal, results: { agenda_formation: { agenda_items: 1 } },
+                                                   data: data.merge(combined_narrative: supplied), dreams: draft)
+          expect(prepared).to include(status: :deferred, reason: :empty_journal)
+          expect(journal.entries.size).to eq(1)
+          expect(store.all_traces).to eq(traces)
+          expect(Dir.glob(File.join(directory, 'dream-*.md')).to_h { |path| [path, File.binread(path)] }).to eq(files)
+        end
+        expect(requests.map { |row| row[:operation] }).to eq([:synthesize_agenda])
+
+        reply('I need to compare the second startup with the earlier failure.')
+        requested = session.send(:prepare_journal, results: { agenda_formation: { agenda_items: 1 } }, data: data.dup, dreams: draft)
+        expect(requested).to include(status: :ready, narrative: 'I need to compare the second startup with the earlier failure.')
+        expect(requests.map { |row| row[:operation] }).to eq(%i[synthesize_agenda narrate_journal])
+        expect(journal.entries.size).to eq(2)
+        expect(store.all_traces).to eq(traces)
+        RSpec::Mocks.verify
+      rescue RSpec::Expectations::ExpectationNotMetError, LoadError, StandardError => e
+        writer.write("#{e.class}: #{e.message}")
+        writer.close
+        Process.exit!(1)
+      end
+      Process.exit!(0)
+    end
+    writer.close
+    _, status = Process.wait2(process)
+    message = reader.read
+    expect(status.success?).to be(true), message
+  ensure
+    reader&.close unless reader&.closed?
+    writer&.close unless writer&.closed?
   end
 
   it 'keeps the chosen check, actual outcome and prior narration distinct across fresh clients' do
