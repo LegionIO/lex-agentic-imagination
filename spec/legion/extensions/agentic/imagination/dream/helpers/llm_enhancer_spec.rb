@@ -137,7 +137,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnha
     end
 
     it 'stays silent on every path when the service is unavailable' do
-      allow(described_class).to receive(:llm_connected?).and_return(false)
+      allow(llm).to receive(:started?).and_return(false)
       expect(described_class.log).not_to receive(:unknown)
       expect(llm).not_to receive(:chat)
       expect(described_class.resolve_contradiction(**pair)).to be_nil
@@ -194,7 +194,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnha
     expect(llm).to receive(:chat).with(
       hash_including(message: a_string_including('ITEM:'), system: described_class::DREAM_SYSTEM_PROMPT,
                      caller: hash_including(extension: 'lex-agentic-imagination', mode: :dream),
-                     debate: false, tools: [], tool_choice: { mode: :none })
+                     debate: false)
     ).and_return(dream_response(content: 'ITEM: curious | 0.7 | Compare two observations'))
     expect(client.phase_agenda_formation).to eq(agenda_items: 1)
     expect(client.dream_store.agenda.first).to include(
@@ -279,7 +279,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnha
     expect(described_class.narrate_journal(results: {}, phase_data: {}, task_id: 1)).to eq('Updated the agenda.')
   end
 
-  it 'requires a completed assistant response without tool calls or malformed text' do
+  it 'requires a completed assistant response without pending client tools or malformed text' do
     complete = dream_response(content: 'An unfinished note')
     tool = Legion::Extensions::Llm::Canonical::ToolCall.build(name: 'sample', source: :client)
     invalid = "\xFF".dup.force_encoding('UTF-8')
@@ -289,6 +289,19 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnha
       allow(llm).to receive(:chat).and_return(response)
       expect(described_class.narrate_journal(results: {}, phase_data: {})).to be_nil
     end
+  end
+
+  it 'accepts a completed registered tool round without granting it observation lineage' do
+    tool = Legion::Extensions::Llm::Canonical::ToolCall.build(name: 'sample', source: :registry,
+                                                              result: { status: :success, content: 'Unverified tool result' })
+    expect(llm).to receive(:chat) do |**options|
+      expect(options).not_to have_key(:tools)
+      expect(options).not_to have_key(:tool_choice)
+      dream_response(content: 'ITEM: curious | 0.6 | Check the tool result').with(tools: [tool])
+    end
+    items = described_class.synthesize_agenda(unresolved_traces: [], contradictions: [], walk_results: [], entropy: {})
+    expect(items.first[:content]).to include(source_trace_ids: [], source_paths: [], interpretation: true)
+    expect(items.first[:content]).not_to have_key(:basis)
   end
 
   it 'does not use a partial contradiction verdict as a decision' do
@@ -302,12 +315,12 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnha
     common = 'The reader test against the release candidate. ' * 320
     first = { trace_id: 'older', domain_tags: [:work], content_payload: { outcome: "#{common}passed", internal: 'hidden' } }
     second = { trace_id: 'newer', domain_tags: [:work], content_payload: { outcome: "#{common}failed" } }
-    expect(llm).to receive(:chat).once do |message:, caller:, system:, tools:, tool_choice:, debate:, **options|
+    expect(llm).to receive(:chat).once do |message:, caller:, system:, debate:, **options|
       expect(options.slice(:provider, :instance, :model, :tier).compact).to be_empty
       expect(caller[:operation]).to eq(:resolve_contradiction)
       expect(system).to eq(described_class::DREAM_SYSTEM_PROMPT)
-      expect(tools).to be_empty
-      expect(tool_choice).to eq(mode: :none)
+      expect(options).not_to have_key(:tools)
+      expect(options).not_to have_key(:tool_choice)
       expect(debate).to be(false)
       expect(message).to include("#{common}passed", "#{common}failed")
       expect(message).not_to include('hidden')
@@ -331,10 +344,6 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnha
     expect(client.dream_store.agenda).to be_empty
   end
 
-  it 'uses the native helper for every operation' do
-    expect(described_class.method(:llm_chat).owner.name).to eq('Legion::LLM::Helper')
-  end
-
   it 'does not swallow code errors' do
     allow(llm).to receive(:chat).and_raise(NoMethodError, 'incorrect API')
     expect { client.phase_agenda_formation }.to raise_error(NoMethodError, 'incorrect API')
@@ -350,7 +359,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnha
   end
 
   it 'honors the native connection check without dispatching a request' do
-    expect(described_class).to receive(:llm_connected?).and_return(false)
+    expect(llm).to receive(:started?).and_return(false)
     expect(llm).not_to receive(:chat)
     expect(described_class.available?).to be(false)
   end

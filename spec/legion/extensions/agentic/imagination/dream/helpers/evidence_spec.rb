@@ -388,12 +388,12 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidenc
     end
 
     before do
-      allow(llm).to receive(:chat) do |message:, caller:, system:, tools:, tool_choice:, debate:, tokens:, **options|
+      allow(llm).to receive(:chat) do |message:, caller:, system:, debate:, tokens:, **options|
         expect(options.slice(:provider, :instance, :model, :tier).compact).to be_empty
         expect(system).to include('Earlier narrations')
         expect(tokens).to eq(max: 32_768)
-        expect(tools).to be_empty
-        expect(tool_choice).to eq(mode: :none)
+        expect(options).not_to have_key(:tools)
+        expect(options).not_to have_key(:tool_choice)
         expect(debate).to be(false)
         op = caller[:operation]
         prompts << [op, Legion::JSON.load(message.lines.last)]

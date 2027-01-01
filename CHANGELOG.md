@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.1.39] - 2027-01-01
+
+### Changed
+- Use the published governed `Legion::LLM.chat` entry point for dream reasoning and narration, allowing normal registered tool discovery and completed tool rounds. Keep tool results as reasoning context without granting them original observation lineage.
+- Qualify the dependency minimum against published `legion-llm` 0.16.41 and test against the published core and Language 0.1.63 gems.
+
 ## [0.1.38] - 2026-12-31
 
 ### Fixed

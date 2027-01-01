@@ -20,7 +20,6 @@ module Legion
             module LlmEnhancer
               extend Legion::Logging::Helper
               extend Legion::JSON::Helper
-              extend Legion::LLM::Helper
 
               SUMMARY_LINE = /\A(QUESTION|CHECK|CONFLICT)\s*\|\s*(\S.*)\z/
 
@@ -34,9 +33,11 @@ module Legion
                 Describe technical events with operation names, outcomes and relative timing. Omit raw identifiers,
                 host addresses, absolute paths, timestamps and stack frames from the agenda and reflection.
                 A partner cue is context for the work. It does not establish who supplied it or who owns it.
+                Tool results are context for reasoning, not original human observations or verified outcomes.
                 Keep the difference between a stated preference, an observation and your own inference clear.
               PROMPT
 
+              # The published helper cannot forward this request shape or normal registered tool discovery.
               extend self
 
               def available?(**)
@@ -45,7 +46,7 @@ module Legion
                   return false
                 end
 
-                connected = llm_connected?
+                connected = Legion::LLM.started?
                 log.debug { 'action=dream_inference status=skipped reason=not_connected' } unless connected
                 connected
               end
@@ -71,7 +72,7 @@ module Legion
                 log.unknown('action=gaia_llm_call source=lex-agentic-imagination operation=resolve_contradiction ' \
                             "api=chat input_bytes=#{prompt.bytesize} system_bytes=#{options[:system].bytesize} " \
                             "trace_a_id=#{trace_a[:trace_id]} trace_b_id=#{trace_b[:trace_id]} strategy=#{strategy}")
-                response = llm_chat(message: prompt, **options)
+                response = Legion::LLM.chat(message: prompt, **options) # rubocop:disable Legion/HelperMigration/DirectLlm
                 text = response_text(response: response, operation: :resolve_contradiction, started: started)
                 result = parse_contradiction_response(text, trace_a, trace_b) if text
                 log.debug { "action=resolve_contradiction verdict=#{result ? result[:resolution] : :mechanical_fallback}" }
@@ -103,7 +104,7 @@ module Legion
                             "api=chat input_bytes=#{prompt.bytesize} system_bytes=#{options[:system].bytesize} " \
                             "evidence_candidates=#{Array(context.fetch(:evidence, unresolved_traces)).size} " \
                             "contradictions=#{Array(contradictions).size} item_limit=#{limit}")
-                response = llm_chat(message: prompt, **options)
+                response = Legion::LLM.chat(message: prompt, **options) # rubocop:disable Legion/HelperMigration/DirectLlm
                 text = response_text(response: response, operation: :synthesize_agenda, started: started)
                 return :deferred unless text
 
@@ -182,7 +183,7 @@ module Legion
                             "api=chat input_bytes=#{prompt.bytesize} system_bytes=#{options[:system].bytesize} " \
                             "agenda_items=#{Array(phase_data[:agenda_snapshot]).size} " \
                             "previous_narrations=#{Array(phase_data[:previous_narrations]).size}")
-                response = llm_chat(message: prompt, **options)
+                response = Legion::LLM.chat(message: prompt, **options) # rubocop:disable Legion/HelperMigration/DirectLlm
                 text = response_text(response: response, operation: :narrate_journal, started: started)
                 return text unless reviews
 
@@ -221,7 +222,7 @@ module Legion
                 log.unknown('action=gaia_llm_call source=lex-agentic-imagination operation=compact_dreams ' \
                             "api=chat input_bytes=#{prompt.bytesize} system_bytes=#{options[:system].bytesize} sources=#{sources.size}")
                 submitted = true
-                response = llm_chat(message: prompt, **options)
+                response = Legion::LLM.chat(message: prompt, **options) # rubocop:disable Legion/HelperMigration/DirectLlm
                 on_disposition&.call(submitted: true, response: response)
                 text = response_text(response: response, operation: :compact_dreams, started: started)
                 return unless text
@@ -280,7 +281,7 @@ module Legion
               # --- Private helpers ---
 
               def request_options(operation:, **)
-                options = { system: Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnhancer::DREAM_SYSTEM_PROMPT, debate: false, tools: [], tool_choice: { mode: :none } }
+                options = { system: Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnhancer::DREAM_SYSTEM_PROMPT, debate: false }
                 if %i[synthesize_agenda narrate_journal].include?(operation)
                   limit = Legion::Extensions::Agentic::Imagination.settings[:dream][:context][:max_output_tokens]
                   unless limit.nil?
@@ -306,7 +307,11 @@ module Legion
                 # Only a completed assistant turn can advance a dream.
                 return unless response.is_a?(Legion::LLM::Inference::Response)
                 return unless response.stop.is_a?(Hash) && %i[end_turn stop_sequence].include?(response.stop[:reason])
-                return unless response.tools == [] && response.message.is_a?(Hash) && response.message[:role] == :assistant
+                return unless response.message.is_a?(Hash) && response.message[:role] == :assistant
+                return unless response.tools.all? do |tool|
+                  tool.is_a?(Legion::Extensions::Llm::Canonical::ToolCall) &&
+                  %i[special registry extension mcp].include?(tool.source) && !tool.result.nil?
+                end
 
                 text = response.message[:content]
                 return unless text.is_a?(String) && text.valid_encoding?

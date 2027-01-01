@@ -823,7 +823,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Client, :isolate
         row = requests.first.dig(:input, :workflow_reviews, 0)
         expect(row).to include(subject: 'Examples::Jobs#report', predicted_outcome: 'failed', observed_outcome: nil,
                                challenge_outcome: nil, failures: 2, later_completion: nil, cause: nil)
-        expect(llm).to have_received(:chat).with(hash_including(schema: hash_including(type: 'object'), tools: [], tool_choice: { mode: :none })).once
+        expect(llm).to have_received(:chat).with(hash_including(schema: hash_including(type: 'object'))).once
         expect(requests.first[:message]).not_to match(/challenge_id|task_ids|synapse_id|Ignore the results/)
         chosen = row.fetch(:next_checks).fetch(Legion::JSON.load(compare).fetch(:check).to_sym)
         expect(latest_entry).to include(chosen, 'need an independent outcome')

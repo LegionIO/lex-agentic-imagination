@@ -13,8 +13,8 @@ gem 'legion-data', '>= 1.11.26'
 # PR checks stage the same companion gems at pinned revisions.
 companions = File.expand_path('.ci-dependencies', __dir__)
 %w[
-  ../../legion-llm ../../legion-mcp ../../extensions-ai/lex-llm
-  ../lex-agentic-memory ../lex-agentic-language ../lex-agentic-defense ../../extensions/lex-privatecore
+  ../../legion-mcp ../../extensions-ai/lex-llm
+  ../lex-agentic-memory ../lex-agentic-defense ../../extensions/lex-privatecore
 ].each do |sibling|
   name = File.basename(sibling)
   path = File.directory?(companions) ? File.join(companions, name) : File.expand_path(sibling, __dir__)

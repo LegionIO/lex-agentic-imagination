@@ -54,7 +54,7 @@ handoff deferred instead of inventing forecast measurements.
 ## Installation
 
 Use Ruby 3.4 or later. The gem requires `legion-settings` 1.4.5 or later,
-`legion-logging` 1.5.0 or later and `legion-llm` 0.16.61 or later.
+`legion-logging` 1.5.0 or later and `legion-llm` 0.16.41 or later.
 Add the second gem for dream cycles.
 
 The full development suite's disposable persistence examples require the native
