@@ -6,10 +6,10 @@ module Legion
       module Imagination
         module EmbodiedSimulation
           class Client
-            include Runners::EmbodiedSimulation
+            include Legion::Extensions::Agentic::Imagination::EmbodiedSimulation::Runners::EmbodiedSimulation
 
-            def initialize(engine: nil)
-              @engine = engine || Helpers::SimulationEngine.new
+            def initialize(engine: nil, **)
+              @engine = engine || Legion::Extensions::Agentic::Imagination::EmbodiedSimulation::Helpers::SimulationEngine.new
             end
           end
         end

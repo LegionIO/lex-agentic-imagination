@@ -128,8 +128,6 @@ module Legion
                 }
               end
 
-              private
-
               def compute_narrative_coherence
                 return 0.0 if @waypoints.empty?
 
@@ -139,7 +137,7 @@ module Legion
               def validate_journey_type!(type)
                 sym = type.to_sym
                 unless Legion::Extensions::Agentic::Imagination::TimeTravel::Helpers::Constants::JOURNEY_TYPES.include?(sym)
-                  raise InvalidJourneyType, "invalid journey_type: #{type}"
+                  raise Legion::Extensions::Agentic::Imagination::TimeTravel::Helpers::MentalJourney::InvalidJourneyType, "invalid journey_type: #{type}"
                 end
 
                 sym

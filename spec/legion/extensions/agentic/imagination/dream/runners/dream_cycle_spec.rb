@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-require 'sequel'
-require 'sequel/extensions/migration'
 require 'timeout'
 
 RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Runners::DreamCycle, :isolated_dream_journal do
@@ -19,6 +17,84 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Runners::DreamCy
   let(:trace_helper) { Legion::Extensions::Agentic::Memory::Trace::Helpers::Trace }
 
   describe '#execute_dream_cycle' do
+    context 'when the job engine tracks this invocation' do
+      let(:task) { { task_id: 41, runner_class: described_class.name, function: 'execute_dream_cycle' } }
+
+      before do
+        context = stub_const('Legion::Context', Module.new)
+        allow(context).to receive_messages(current_task_context: task, current_session: nil)
+        allow(described_class).to receive(:memory).and_return(memory_client)
+      end
+
+      it 'does not teach the observer that an empty review succeeded' do
+        expect(described_class.execute_dream_cycle(task_id: 41)).to include(success: false, status: 'task.skipped', reason: :no_current_observations)
+        expect(described_class.execute_dream_cycle(task_id: 42)).to include(success: true, status: :completed)
+        expect(described_class.execute_dream_cycle).to include(success: true, status: :completed)
+        expect(client.execute_dream_cycle(task_id: 41)).to include(success: true, status: :completed)
+        task[:function] = :another_operation
+        expect(described_class.execute_dream_cycle(task_id: 41)).to include(status: :completed)
+        task.merge!(function: :execute_dream_cycle, runner_class: 'OtherRunner')
+        expect(described_class.execute_dream_cycle(task_id: 41)).to include(status: :completed)
+      end
+
+      it 'counts a real identity measurement even without a new memory' do
+        allow(described_class).to receive(:identity).and_return(identity_client)
+        identity_client.observe_behavior(dimension: :vocabulary_patterns, value: 0.5)
+        result = described_class.execute_dream_cycle(task_id: 41, identity_observations: { vocabulary_patterns: 0.8 })
+        expect(result).to include(success: true, status: :completed)
+        expect(identity_client.identity_status).to include(entropy_history_size: 1)
+      end
+
+      it 'distinguishes absent optional Memory from an unavailable configured store' do
+        allow(described_class).to receive(:memory).and_return(nil, memory_client)
+        allow(memory_client).to receive(:store).and_return(nil)
+        expect(described_class.execute_dream_cycle(task_id: 41)).to include(status: 'task.skipped', reason: :memory_not_available)
+        expect(described_class.execute_dream_cycle(task_id: 41)).to include(success: false, status: :failed, reason: :memory_not_available)
+      end
+
+      it 'cancels for shutdown and skips an overlap without entering Memory' do
+        expect(memory_client).not_to receive(:store)
+        Legion::Settings.with_overlay(client: { shutting_down: true }) do
+          expect(described_class.execute_dream_cycle(task_id: 41)).to include(success: false, status: 'task.cancelled', reason: :shutting_down)
+        end
+        allow(Legion::Extensions::Agentic::Imagination::Dream::Helpers::DreamStore).to receive(:admit!).and_return(false)
+        expect(described_class.execute_dream_cycle(task_id: 41)).to include(success: false, status: 'task.skipped', reason: :cycle_active)
+      end
+
+      it 'distinguishes an invalidated Memory window from an ordinary write error' do
+        stale = Class.new(StandardError)
+        stub_const('Legion::Extensions::Agentic::Memory::Trace::Helpers::LocalPersistence::StaleWindow', stale)
+        allow(memory_store).to receive(:flush).and_raise(stale, 'dream page changed')
+        expect(described_class).to receive(:handle_exception).with(an_instance_of(stale), level: :warn, operation: :dream_window)
+        expect(described_class.execute_dream_cycle(task_id: 41)).to include(success: false, status: 'task.skipped', reason: :stale_window)
+        expect { described_class.execute_dream_cycle }.to raise_error(stale)
+        allow(memory_store).to receive(:flush).and_raise(IOError, 'write failed')
+        expect { described_class.execute_dream_cycle(task_id: 41) }.to raise_error(IOError, 'write failed')
+      end
+
+      it 'distinguishes idle compaction from actual writes, shutdown and invalid replies' do
+        allow(described_class).to receive(:select_review!).and_return(:compact)
+        service = instance_double(Legion::Extensions::Agentic::Imagination::Dream::Helpers::Compaction, recent: [])
+        allow(Legion::Extensions::Agentic::Imagination::Dream::Helpers::Compaction).to receive(:new).and_return(service)
+        progress = { batches: 0, inputs: 0, summaries: 0 }
+        allow(service).to receive(:run) { progress.dup }
+        %i[current busy waiting disabled].each do |status|
+          progress[:status] = status
+          expect(described_class.execute_dream_cycle(task_id: 41)).to include(success: false, status: 'task.skipped', reason: status)
+          expect(described_class.execute_dream_cycle).to include(success: true, status: status)
+        end
+        progress.merge!(status: :waiting, inputs: 8, summaries: 1, batches: 1)
+        expect(described_class.execute_dream_cycle(task_id: 41)).to include(success: true, status: :waiting)
+        %i[deferred prompt_too_small].each do |status|
+          progress[:status] = status
+          expect(described_class.execute_dream_cycle(task_id: 41)).to include(success: false, status: status)
+        end
+        progress[:status] = :deferred
+        progress[:reason] = :shutting_down
+        expect(described_class.execute_dream_cycle(task_id: 41)).to include(success: false, status: 'task.cancelled', reason: :shutting_down)
+      end
+    end
+
     it 'returns a result hash with all nine phases' do
       result = client.execute_dream_cycle
       expect(result[:phases].keys).to contain_exactly(
@@ -26,6 +102,16 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Runners::DreamCy
         :identity_entropy_check, :agenda_formation, :consolidation_commit,
         :knowledge_promotion, :dream_reflection, :dream_narration
       )
+    end
+
+    it 'records phase outcomes and the cycle duration through a standalone client' do
+      events = []
+      allow(client.log).to receive(:debug) { |*args, &block| events << (block ? block.call : args.first) }
+      result = client.execute_dream_cycle
+      expect(result[:status]).to eq(:completed)
+      expect(events).to include(a_string_matching(/action=dream_phase phase=memory_audit status=completed elapsed_ms=\d+/))
+      expect(events).to include(a_string_matching(/action=execute_dream_cycle elapsed_ms=\d+/))
+      expect(events.count { |line| line.include?('action=dream_phase') && line.include?('elapsed_ms=') }).to eq(result[:phases].size)
     end
 
     it 'returns completed status' do
@@ -93,18 +179,34 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Runners::DreamCy
     end
 
     context 'when the local Memory connection is interrupted' do
-      let(:db) { Sequel.sqlite }
-      let(:trace_rows) { Legion::Data::Model::Local::Memory::Trace.on(database: db) }
+      let(:trace_rows) { Legion::Data::Model::Local::Memory::Trace.on }
       let(:write_conflict) { Legion::Extensions::Agentic::Memory::Trace::Helpers::LocalPersistence::WriteConflict }
 
-      before do
-        root = Gem.loaded_specs.fetch('lex-agentic-memory').full_gem_path
-        migrations = File.join(root, 'lib/legion/extensions/agentic/memory/trace/local_migrations')
-        Sequel::TimestampMigrator.new(db, migrations).run
-        allow(Legion::Data::Local).to receive_messages(connected?: true, connection: db)
+      around do |example|
+        raise 'persistence fixture requires an unused local store' if Legion::Data::Local.connected?
+
+        Dir.mktmpdir('dream-memory') do |directory|
+          root = Gem.loaded_specs.fetch('lex-agentic-memory').full_gem_path
+          Legion::Data::Local.register_migrations(name: :memory, path: File.join(root, 'lib/legion/extensions/agentic/memory/trace/local_migrations'))
+          Legion::Settings.with_overlay(data: { log: false, local: { query_log: false } }) do
+            Legion::Data::Local.setup(database: File.join(directory, 'memory.sqlite3'))
+            example.run
+          ensure
+            Legion::Data::Local.shutdown
+          end
+        end
       end
 
-      after { db.disconnect }
+      it 'cold reads derived agenda origin and original roots through the native Memory store' do
+        basis = [%w[observation original revision-1]]
+        client.dream_store.add_agenda_item(type: :curious, content: { description: 'Check the observation', interpretation: true,
+                                                                  source_trace_ids: ['original'], source_paths: [], basis: basis }, weight: 0.6)
+        expect(client.phase_consolidation_commit).to include(traces_written: 1)
+        restored = Legion::Extensions::Agentic::Memory::Trace::Helpers::Store.new.all_traces.first
+        expect(restored[:origin]).to eq(:derived_summary)
+        expect(restored[:content_payload]).to include(basis: basis, source_trace_ids: ['original'], interpretation: true)
+        expect(restored[:content_payload]).not_to have_key(:source_key)
+      end
 
       def interrupt_hosted_flush
         allow(described_class).to receive(:memory).and_return(memory_client)
@@ -149,6 +251,18 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Runners::DreamCy
         expect(memory_store).not_to receive(:flush)
         expect(described_class.execute_dream_cycle).to include(success: false, reason: :stale_agenda)
         expect(memory_store.trace(trace_id: staged)).to be_nil
+        expect(trace_rows.count).to eq(1)
+      end
+
+      it 'skips a declined retry and still fails a new attempt without a usable store' do
+        interrupt_hosted_flush
+        context = stub_const('Legion::Context', Module.new)
+        task = { task_id: 52, runner_class: described_class.name, function: :execute_dream_cycle }
+        allow(context).to receive_messages(current_task_context: task, current_session: nil)
+        allow(memory_client).to receive(:store).and_return(nil)
+
+        expect(described_class.execute_dream_cycle(task_id: 52)).to include(status: 'task.skipped', reason: :stale_agenda)
+        expect(described_class.execute_dream_cycle(task_id: 52)).to include(status: :failed, reason: :memory_not_available)
         expect(trace_rows.count).to eq(1)
       end
 
@@ -336,15 +450,37 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Runners::DreamCy
   end
 
   describe '#phase_association_walk' do
-    it 'returns walk results when unresolved traces exist' do
-      t1 = trace_helper.new_trace(type: :episodic, content_payload: {}, emotional_intensity: 0.8, unresolved: true)
-      t2 = trace_helper.new_trace(type: :semantic, content_payload: {})
-      memory_store.write_trace(trace: t1)
-      memory_store.write_trace(trace: t2)
-      t1[:associated_traces] << t2[:trace_id]
-      t2[:associated_traces] << t1[:trace_id]
-      result = client.phase_association_walk
-      expect(result[:walk_results]).to be_an(Array)
+    it 'walks a connected observation from the audit even when the most intense observation has no links' do
+      isolated = trace_helper.new_trace(type: :episodic, content_payload: 'Isolated event', emotional_intensity: 1.0)
+      start = trace_helper.new_trace(type: :episodic, content_payload: 'First event', emotional_intensity: 0.8)
+      middle = trace_helper.new_trace(type: :semantic, content_payload: 'Related concept')
+      target = trace_helper.new_trace(type: :trust, content_payload: 'Independent confirmation')
+      start[:associated_traces] << middle[:trace_id]
+      middle[:associated_traces] << target[:trace_id]
+      [isolated, start, middle, target].each { |trace| memory_store.write_trace(trace: trace) }
+
+      expect(memory_store).to receive(:all_traces).once.and_call_original
+      expect(memory_store).to receive(:walk_associations).once.and_call_original
+      data = {}
+      client.phase_memory_audit(data: data)
+      expect(data[:evidence].map { |row| row[:trace_id] }).to contain_exactly(isolated[:trace_id], start[:trace_id])
+      result = client.phase_association_walk(data: data)
+      path = [start, middle, target].map { |trace| trace[:trace_id] }
+      expect(result[:start_trace]).to eq(start[:trace_id])
+      expect(result[:walk_results]).to contain_exactly(hash_including(path: path, depth: 2))
+      expect(client.dream_store.walk_results).to contain_exactly(hash_including(source_id: start[:trace_id], path: path))
+      path.each_cons(2) { |from, to| expect(memory_store.associations.dig(from, to)).to eq(1) }
+      expect(memory_store.associations).not_to have_key(isolated[:trace_id])
+    end
+
+    it 'does not rescan or walk outside an empty audit batch' do
+      memory_store.write_trace(trace: trace_helper.new_trace(type: :episodic, content_payload: {}, unresolved: true))
+      expect(memory_store).to receive(:all_traces).once.and_call_original
+      expect(memory_store).not_to receive(:walk_associations)
+      data = {}
+      client.phase_memory_audit(data: data)
+      expect(data[:evidence]).to be_empty
+      expect(client.phase_association_walk(data: data)).to eq(walk_results: [], start_trace: nil)
     end
 
     it 'returns empty when no unresolved traces' do
@@ -369,10 +505,31 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Runners::DreamCy
   end
 
   describe '#phase_identity_entropy_check' do
-    it 'returns entropy assessment' do
+    it 'retains the assessment fields but records no neutral samples for missing measurements' do
       result = client.phase_identity_entropy_check
-      expect(result).to have_key(:entropy)
-      expect(result).to have_key(:classification)
+      expect(result).to include(status: :skipped, meaningful: false, reason: :no_observations, entropy: nil, classification: nil, trend: nil)
+      expect(identity_client.identity_status[:entropy_history_size]).to eq(0)
+      expect(client.dream_store.entropy_history).to be_empty
+    end
+
+    it 'keeps unmeasured dimensions, invalid scores and work traces out of identity history' do
+      expect(identity_client).not_to receive(:check_entropy)
+      expect(client.phase_identity_entropy_check(observations: { temporal_patterns: 0.6 })).to include(reason: :no_baseline)
+      expect(client.phase_identity_entropy_check(observations: { unsupported: 0.2, temporal_patterns: Float::NAN }))
+        .to include(reason: :no_observations)
+      memory_store.write_trace(trace: trace_helper.new_trace(type: :episodic, content_payload: { outcome: 'A fresh startup failed' }))
+      expect(client.execute_dream_cycle.dig(:phases, :identity_entropy_check)).to include(status: :skipped, reason: :no_observations)
+      directory = Legion::Extensions::Agentic::Imagination.settings[:dream][:journal_directory]
+      expect(File.read(Dir.glob(File.join(directory, 'dream-*.md')).fetch(0))).to include('Skipped (no_observations).')
+    end
+
+    it 'checks explicit local measurements against recorded dimensions only, without observing them twice' do
+      identity_client.observe_behavior(dimension: :vocabulary_patterns, value: 0.5)
+      expect(identity_client).to receive(:check_entropy).with(observations: { vocabulary_patterns: 0.8 }).once.and_call_original
+      explicit = { vocabulary_patterns: 0.8, temporal_patterns: 0.6, emotional_response: -1, unrelated: 0.7 }.freeze
+      result = client.execute_dream_cycle(identity_observations: explicit)
+      expect(result.dig(:phases, :identity_entropy_check)).to include(entropy: a_value_between(0, 1), classification: :normal, trend: :stable)
+      expect(identity_client.identity_status).to include(observation_count: 1, entropy_history_size: 1)
     end
   end
 
@@ -501,15 +658,82 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Runners::DreamCy
   end
 
   describe '#phase_knowledge_promotion' do
+    it 'publishes the existing live association once and refuses its changed original revision' do
+      knowledge = Module.new
+      stub_const('Legion::Extensions::Apollo::Runners::Knowledge', knowledge)
+      traces = %w[first second].map do |text|
+        trace_helper.new_trace(type: :episodic, content_payload: { text: text, basis: [['observation', text, 'revision-1']] })
+      end
+      traces.first[:associated_traces] << traces.last[:trace_id]
+      traces.each { |trace| memory_store.write_trace(trace: trace) }
+      ids = traces.map { |trace| trace[:trace_id] }
+      sources = traces.map do |trace|
+        { field: :observations, text: "text: #{trace.dig(:content_payload, :text)}", trace_ids: [trace[:trace_id]], basis: trace.dig(:content_payload, :basis) }
+      end
+      expect(knowledge).to receive(:handle_ingest).once.with(hash_including(
+                                                               content_type: :association,
+                                                               context:      hash_including(interpretation: true, source_trace_ids: ids, source_paths: [ids],
+                                                                                            basis: sources.flat_map { |row|
+                                                                                              row[:basis]
+                                                                                            })
+                                                             )).and_return(success: true, entry_id: 3)
+      data = { walk_results: [{ path: ids, novelty_score: 0.95, source_occurrences: sources }] }
+      expect(client.phase_knowledge_promotion(data: data)).to eq(promoted: 1)
+      memory_store.write_trace(trace: traces.first.merge(content_payload: { text: 'first', basis: [%w[observation first revision-2]] }))
+      expect(client.phase_knowledge_promotion(data: data)).to eq(promoted: 0)
+    end
+
+    it 'does not publish a truncated or newly restricted association' do
+      knowledge = Module.new
+      stub_const('Legion::Extensions::Apollo::Runners::Knowledge', knowledge)
+      expect(knowledge).not_to receive(:handle_ingest)
+      start = trace_helper.new_trace(type: :episodic, content_payload: 'Observation')
+      middle = trace_helper.new_trace(type: :semantic, content_payload: 'Connection')
+      target = trace_helper.new_trace(type: :trust, content_payload: 'Other source')
+      start[:associated_traces] << middle[:trace_id]
+      middle[:associated_traces] << target[:trace_id]
+      [start, middle, target].each { |trace| memory_store.write_trace(trace: trace) }
+      path = [start, middle, target].map { |trace| trace[:trace_id] }
+      sources = [start, middle, target].map { |trace| Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.source_occurrence(trace: trace) }
+      data = { walk_results: [{ path: path, novelty_score: 0.95, source_occurrences: sources }] }
+
+      memory_store.write_trace(trace: middle.merge(associated_traces: []))
+      expect(client.phase_knowledge_promotion(data: data)).to eq(promoted: 0)
+      memory_store.write_trace(trace: middle.merge(content_payload: { owner_id: 'reader', text: 'restricted' }))
+      expect(client.phase_knowledge_promotion(data: data)).to eq(promoted: 0)
+      memory_store.delete_trace(trace_id: middle[:trace_id])
+      expect(client.phase_knowledge_promotion(data: data)).to eq(promoted: 0)
+    end
+
     it 'counts only successful writes through the optional Apollo runner' do
       knowledge = Module.new
       stub_const('Legion::Extensions::Apollo::Runners::Knowledge', knowledge)
       allow(knowledge).to receive(:handle_ingest).and_return(
-        { success: false, error: 'apollo_data_not_available' }, { success: true, entry_id: 3 }
+        { success: false, error: 'apollo_data_not_available' }, { success: true }, { success: true, entry_id: 3 }
       )
-      data = { contradictions: [{ resolution: :resolved, reasoning: 'one' }, { resolution: :resolved, reasoning: 'two' }] }
+      traces = %w[first second].map do |text|
+        trace_helper.new_trace(type: :trust, content_payload: { text: text, basis: [['observation', text, 'revision-1']] })
+      end
+      traces.each { |trace| memory_store.write_trace(trace: trace) }
+      sources = traces.map do |trace|
+        { field: :observations, text: "text: #{trace.dig(:content_payload, :text)}", trace_ids: [trace[:trace_id]], basis: trace.dig(:content_payload, :basis) }
+      end
+      data = { contradictions: %w[one two three].map do |reasoning|
+        { resolution: :resolved, reasoning: reasoning, trace_ids: traces.map { |trace| trace[:trace_id] }, source_occurrences: sources }
+      end }
       expect(client.phase_knowledge_promotion(data: data)).to eq(promoted: 1)
-      expect(knowledge).to have_received(:handle_ingest).twice
+      expect(knowledge).to have_received(:handle_ingest).with(hash_including(content_type: :concept,
+                                                                             content:      a_string_starting_with('Contradiction interpretation:'),
+                                                                             context:      hash_including(interpretation: true, basis: sources.flat_map { |row|
+                                                                               row[:basis]
+                                                                             }))).exactly(3).times
+      memory_store.write_trace(trace: traces.first.merge(content_payload: { text: 'changed', basis: [%w[observation first revision-2]] }))
+      expect(client.phase_knowledge_promotion(data: data)).to eq(promoted: 0)
+      memory_store.write_trace(trace: traces.first.merge(content_payload: traces.first[:content_payload].merge(owner_id: 'reader')))
+      expect(client.phase_knowledge_promotion(data: data)).to eq(promoted: 0)
+      memory_store.write_trace(trace: traces.first)
+      memory_store.delete_trace(trace_id: traces.last[:trace_id])
+      expect(client.phase_knowledge_promotion(data: data)).to eq(promoted: 0)
     end
   end
 end

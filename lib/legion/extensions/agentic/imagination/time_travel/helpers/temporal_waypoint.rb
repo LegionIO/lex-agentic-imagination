@@ -57,8 +57,6 @@ module Legion
                 }
               end
 
-              private
-
               def resolve_perspective(perspective)
                 sym = perspective.to_sym
                 return sym if Legion::Extensions::Agentic::Imagination::TimeTravel::Helpers::Constants::TEMPORAL_PERSPECTIVES.include?(sym)

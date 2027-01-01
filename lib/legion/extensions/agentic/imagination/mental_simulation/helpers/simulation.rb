@@ -106,8 +106,6 @@ module Legion
                 }
               end
 
-              private
-
               def acceptable?
                 simulation = Legion::Extensions::Agentic::Imagination.settings[:mental_simulation]
                 overall_confidence >= simulation[:min_confidence] && cumulative_risk < simulation[:risk_threshold]

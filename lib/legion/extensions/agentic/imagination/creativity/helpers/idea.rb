@@ -11,7 +11,7 @@ module Legion
                           :quality_scores, :composite_quality, :state,
                           :created_at, :evaluated_at, :incubation_ticks_remaining
 
-              def initialize(mode:, seed_concepts:, description:, novelty_score: 0.0, quality_scores: {})
+              def initialize(mode:, seed_concepts:, description:, novelty_score: 0.0, quality_scores: {}, **)
                 @id                       = generate_id
                 @mode                     = mode
                 @seed_concepts            = Array(seed_concepts).map(&:to_sym)
@@ -22,7 +22,7 @@ module Legion
                 @state                    = :incubating
                 @created_at               = Time.now.utc
                 @evaluated_at             = nil
-                @incubation_ticks_remaining = Constants::INCUBATION_TICKS
+                @incubation_ticks_remaining = Legion::Extensions::Agentic::Imagination::Creativity::Helpers::Constants::INCUBATION_TICKS
               end
 
               def tick_incubation
@@ -40,7 +40,7 @@ module Legion
                 true
               end
 
-              def evaluate!(quality_scores: {})
+              def evaluate!(quality_scores: {}, **)
                 return false unless @state == :emerged
 
                 @quality_scores    = build_quality_scores(quality_scores.empty? ? @quality_scores : quality_scores)
@@ -80,20 +80,18 @@ module Legion
                 }
               end
 
-              private
-
               def generate_id
                 "idea_#{Time.now.utc.to_f.to_s.delete('.')}_#{rand(1000)}"
               end
 
               def build_quality_scores(scores)
-                Constants::IDEA_QUALITIES.to_h do |factor|
+                Legion::Extensions::Agentic::Imagination::Creativity::Helpers::Constants::IDEA_QUALITIES.to_h do |factor|
                   [factor, (scores[factor] || 0.0).clamp(0.0, 1.0)]
                 end
               end
 
               def compute_composite
-                Constants::QUALITY_WEIGHTS.sum do |factor, weight|
+                Legion::Extensions::Agentic::Imagination::Creativity::Helpers::Constants::QUALITY_WEIGHTS.sum do |factor, weight|
                   (@quality_scores[factor] || 0.0) * weight
                 end
               end

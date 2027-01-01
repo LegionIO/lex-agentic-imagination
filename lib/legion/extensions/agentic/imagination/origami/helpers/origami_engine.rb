@@ -13,33 +13,36 @@ module Legion
                 @figures = {}
               end
 
-              def create_figure(domain:, content:, id: nil)
+              def create_figure(domain:, content:, id: nil, **)
                 raise ArgumentError, 'domain must be a non-empty string' unless domain.is_a?(String) && !domain.empty?
                 raise ArgumentError, 'content must be a non-empty string' unless content.is_a?(String) && !content.empty?
-                raise ArgumentError, "Cannot exceed MAX_FIGURES (#{Constants::MAX_FIGURES})" if @figures.size >= Constants::MAX_FIGURES
+                if @figures.size >= Legion::Extensions::Agentic::Imagination::Origami::Helpers::Constants::MAX_FIGURES
+                  raise ArgumentError,
+                        "Cannot exceed MAX_FIGURES (#{Legion::Extensions::Agentic::Imagination::Origami::Helpers::Constants::MAX_FIGURES})"
+                end
 
                 figure_id = id || SecureRandom.uuid
-                figure = Figure.new(id: figure_id, domain: domain, content: content)
+                figure = Legion::Extensions::Agentic::Imagination::Origami::Helpers::Figure.new(id: figure_id, domain: domain, content: content)
                 @figures[figure_id] = figure
                 figure
               end
 
-              def fold_figure(id:, fold_type:, axis:)
+              def fold_figure(id:, fold_type:, axis:, **)
                 figure = fetch_figure!(id)
                 fold_type_sym = fold_type.to_sym
                 crease = figure.fold!(fold_type_sym, axis)
-                log.debug("[cognitive_origami] fold: id=#{id[0..7]} type=#{fold_type_sym} axis=#{axis} fold_count=#{figure.fold_count}")
+                log.debug { "[cognitive_origami] fold: id=#{id[0..7]} type=#{fold_type_sym} axis=#{axis} fold_count=#{figure.fold_count}" }
                 { success: true, figure_id: id, crease: crease.to_h, fold_count: figure.fold_count }
               end
 
-              def unfold_figure(id:)
+              def unfold_figure(id:, **)
                 figure = fetch_figure!(id)
                 result = figure.unfold!
-                log.debug("[cognitive_origami] unfold: id=#{id[0..7]} fold_count=#{figure.fold_count} result=#{result}")
+                log.debug { "[cognitive_origami] unfold: id=#{id[0..7]} fold_count=#{figure.fold_count} result=#{result}" }
                 { success: result, figure_id: id, fold_count: figure.fold_count, fully_unfolded: figure.fully_unfolded? }
               end
 
-              def batch_fold(id:, folds:)
+              def batch_fold(id:, folds:, **)
                 figure = fetch_figure!(id)
                 applied = []
                 folds.each do |fold|
@@ -48,21 +51,21 @@ module Legion
                   crease = figure.fold!(fold_type_sym, axis)
                   applied << crease.to_h
                 end
-                log.debug("[cognitive_origami] batch_fold: id=#{id[0..7]} applied=#{applied.size} fold_count=#{figure.fold_count}")
+                log.debug { "[cognitive_origami] batch_fold: id=#{id[0..7]} applied=#{applied.size} fold_count=#{figure.fold_count}" }
                 { success: true, figure_id: id, applied_count: applied.size, fold_count: figure.fold_count, creases: applied }
               end
 
-              def most_complex(limit: 5)
+              def most_complex(limit: 5, **)
                 sorted = @figures.values.sort_by { |f| -f.fold_count }
-                sorted.first(limit.clamp(1, @figures.size.clamp(1, Constants::MAX_FIGURES))).map(&:to_h)
+                sorted.first(limit.clamp(1, @figures.size.clamp(1, Legion::Extensions::Agentic::Imagination::Origami::Helpers::Constants::MAX_FIGURES))).map(&:to_h)
               end
 
-              def most_beautiful(limit: 5)
+              def most_beautiful(limit: 5, **)
                 sorted = @figures.values.sort_by { |f| -f.beauty_score }
-                sorted.first(limit.clamp(1, @figures.size.clamp(1, Constants::MAX_FIGURES))).map(&:to_h)
+                sorted.first(limit.clamp(1, @figures.size.clamp(1, Legion::Extensions::Agentic::Imagination::Origami::Helpers::Constants::MAX_FIGURES))).map(&:to_h)
               end
 
-              def soften_all_creases!(rate: Constants::CREASE_DECAY)
+              def soften_all_creases!(rate: Legion::Extensions::Agentic::Imagination::Origami::Helpers::Constants::CREASE_DECAY, **)
                 softened_count = 0
                 @figures.each_value do |figure|
                   figure.creases.each do |crease|
@@ -70,7 +73,7 @@ module Legion
                     softened_count += 1
                   end
                 end
-                log.debug("[cognitive_origami] soften_all_creases: softened=#{softened_count}")
+                log.debug { "[cognitive_origami] soften_all_creases: softened=#{softened_count}" }
                 { softened_count: softened_count }
               end
 
@@ -97,8 +100,6 @@ module Legion
               def get_figure(id)
                 @figures[id]
               end
-
-              private
 
               def fetch_figure!(id)
                 @figures.fetch(id) { raise ArgumentError, "Figure not found: #{id}" }

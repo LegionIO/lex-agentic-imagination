@@ -2,13 +2,13 @@
 
 require 'securerandom'
 
-require_relative 'origami/version'
-require_relative 'origami/helpers/constants'
-require_relative 'origami/helpers/crease'
-require_relative 'origami/helpers/figure'
-require_relative 'origami/helpers/origami_engine'
-require_relative 'origami/runners/cognitive_origami'
-require_relative 'origami/client'
+require 'legion/extensions/agentic/imagination/origami/version'
+require 'legion/extensions/agentic/imagination/origami/helpers/constants'
+require 'legion/extensions/agentic/imagination/origami/helpers/crease'
+require 'legion/extensions/agentic/imagination/origami/helpers/figure'
+require 'legion/extensions/agentic/imagination/origami/helpers/origami_engine'
+require 'legion/extensions/agentic/imagination/origami/runners/cognitive_origami'
+require 'legion/extensions/agentic/imagination/origami/client'
 
 module Legion
   module Extensions

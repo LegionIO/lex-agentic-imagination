@@ -14,8 +14,6 @@ module Legion
               @engine = Legion::Extensions::Agentic::Imagination::MentalSimulation::Helpers::SimulationEngine.new
             end
 
-            private
-
             attr_reader :engine
           end
         end

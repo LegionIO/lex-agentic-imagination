@@ -6,12 +6,12 @@ module Legion
       module Imagination
         module Origami
           class Client
-            include Runners::CognitiveOrigami
+            include Legion::Extensions::Agentic::Imagination::Origami::Runners::CognitiveOrigami
 
             attr_reader :engine
 
             def initialize(engine: nil, **)
-              @engine = engine || Helpers::OrigamiEngine.new
+              @engine = engine || Legion::Extensions::Agentic::Imagination::Origami::Helpers::OrigamiEngine.new
             end
 
             def create(domain:, content:, id: nil, **)

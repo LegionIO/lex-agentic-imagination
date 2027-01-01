@@ -4,7 +4,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Genesis::Runners::Genes
   let(:engine) { Legion::Extensions::Agentic::Imagination::Genesis::Helpers::GenesisEngine.new }
   let(:host)   { Object.new.tap { |o| o.extend(described_class) } }
 
-  def plant_viable(eng, domain: :abstract, novelty: 0.8)
+  def plant_viable(eng, domain: :abstract, novelty: 0.8, **)
     eng.plant(raw_material: %w[concept form structure], domain: domain,
               germination_potential: 0.9, novelty_score: novelty, viability: 0.6)
   end

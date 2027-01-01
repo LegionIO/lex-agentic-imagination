@@ -7,7 +7,7 @@ module Legion
         module Genesis
           module Helpers
             class GenesisEngine
-              include Constants
+              include Legion::Extensions::Agentic::Imagination::Genesis::Helpers::Constants
               include Legion::Logging::Helper
 
               attr_reader :seeds, :concepts, :genesis_events
@@ -18,11 +18,13 @@ module Legion
                 @genesis_events = []
               end
 
-              def plant(raw_material:, domain:, germination_potential: DEFAULT_GERMINATION,
+              def plant(raw_material:, domain:, germination_potential: Legion::Extensions::Agentic::Imagination::Genesis::Helpers::Constants::DEFAULT_GERMINATION,
                         novelty_score: 0.0, viability: 0.0, **)
-                return { planted: false, reason: :capacity_exceeded } if @seeds.size >= MAX_SEEDS
+                if @seeds.size >= Legion::Extensions::Agentic::Imagination::Genesis::Helpers::Constants::MAX_SEEDS
+                  return { planted: false, reason: :capacity_exceeded }
+                end
 
-                seed = Seed.new(
+                seed = Legion::Extensions::Agentic::Imagination::Genesis::Helpers::Seed.new(
                   raw_material:          raw_material,
                   domain:                domain,
                   germination_potential: germination_potential,
@@ -30,20 +32,24 @@ module Legion
                   viability:             viability
                 )
                 @seeds[seed.seed_id] = seed
-                log.debug("[cognitive_genesis] planted seed #{seed.seed_id[0..7]} " \
-                          "domain=#{domain} novelty=#{novelty_score.round(3)}")
+                log.debug do
+                  "[cognitive_genesis] planted seed #{seed.seed_id[0..7]} " \
+                    "domain=#{domain} novelty=#{novelty_score.round(3)}"
+                end
                 { planted: true, seed_id: seed.seed_id, seed: seed.to_h }
               end
 
-              def germinate(seed_id:, boost: GERMINATION_BOOST, **)
+              def germinate(seed_id:, boost: Legion::Extensions::Agentic::Imagination::Genesis::Helpers::Constants::GERMINATION_BOOST, **)
                 seed = @seeds[seed_id]
                 return { germinated: false, reason: :not_found } unless seed
 
                 seed.germination_potential = (seed.germination_potential + boost).clamp(0.0, 1.0).round(10)
                 seed.viability             = compute_viability(seed)
 
-                log.debug("[cognitive_genesis] germinated #{seed_id[0..7]} " \
-                          "potential=#{seed.germination_potential.round(3)}")
+                log.debug do
+                  "[cognitive_genesis] germinated #{seed_id[0..7]} " \
+                    "potential=#{seed.germination_potential.round(3)}"
+                end
                 { germinated: true, seed_id: seed_id,
                   germination_potential: seed.germination_potential,
                   viability:             seed.viability,
@@ -56,9 +62,11 @@ module Legion
                 return { birthed: false, reason: :not_viable }  unless seed.viable?
                 return { birthed: false, reason: :not_novel }   unless seed.novel?
                 return { birthed: false, reason: :not_ready }   unless seed.ready_to_birth?
-                return { birthed: false, reason: :concept_capacity_exceeded } if @concepts.size >= MAX_CONCEPTS
+                if @concepts.size >= Legion::Extensions::Agentic::Imagination::Genesis::Helpers::Constants::MAX_CONCEPTS
+                  return { birthed: false, reason: :concept_capacity_exceeded }
+                end
 
-                concept = Concept.new(
+                concept = Legion::Extensions::Agentic::Imagination::Genesis::Helpers::Concept.new(
                   name:           name,
                   definition:     definition,
                   parent_seed_id: seed_id,
@@ -73,13 +81,15 @@ module Legion
                 { birthed: true, concept_id: concept.concept_id, concept: concept.to_h }
               end
 
-              def nurture(concept_id:, boost: MATURITY_BOOST, **)
+              def nurture(concept_id:, boost: Legion::Extensions::Agentic::Imagination::Genesis::Helpers::Constants::MATURITY_BOOST, **)
                 concept = @concepts[concept_id]
                 return { nurtured: false, reason: :not_found } unless concept
 
                 concept.nurture!(boost: boost)
-                log.debug("[cognitive_genesis] nurtured #{concept_id[0..7]} " \
-                          "maturity=#{concept.maturity.round(3)}")
+                log.debug do
+                  "[cognitive_genesis] nurtured #{concept_id[0..7]} " \
+                    "maturity=#{concept.maturity.round(3)}"
+                end
                 { nurtured: true, concept_id: concept_id,
                   maturity: concept.maturity, label: concept.maturity_label }
               end
@@ -88,7 +98,7 @@ module Legion
                 seed = @seeds.delete(seed_id)
                 return { pruned: false, reason: :not_found } unless seed
 
-                log.debug("[cognitive_genesis] pruned seed #{seed_id[0..7]}")
+                log.debug { "[cognitive_genesis] pruned seed #{seed_id[0..7]}" }
                 { pruned: true, seed_id: seed_id }
               end
 
@@ -101,8 +111,10 @@ module Legion
                 child_novelty  = cross_novelty(seed_a.novelty_score, seed_b.novelty_score)
                 result         = plant_cross_child(seed_a, seed_b, child_novelty)
 
-                log.debug('[cognitive_genesis] cross_pollinated ' \
-                          "#{seed_id_a[0..7]}+#{seed_id_b[0..7]} -> #{result[:seed_id]&.slice(0, 8)}")
+                log.debug do
+                  '[cognitive_genesis] cross_pollinated ' \
+                    "#{seed_id_a[0..7]}+#{seed_id_b[0..7]} -> #{result[:seed_id]&.slice(0, 8)}"
+                end
                 result.merge(cross_pollinated: true, parent_seed_ids: [seed_id_a, seed_id_b])
               end
 
@@ -111,8 +123,10 @@ module Legion
                 return { adopted: false, reason: :not_found } unless concept
 
                 concept.adopt!
-                log.debug("[cognitive_genesis] adopted #{concept_id[0..7]} " \
-                          "count=#{concept.adoption_count}")
+                log.debug do
+                  "[cognitive_genesis] adopted #{concept_id[0..7]} " \
+                    "count=#{concept.adoption_count}"
+                end
                 { adopted: true, concept_id: concept_id,
                   adoption_count: concept.adoption_count,
                   utility_score:  concept.utility_score,
@@ -182,12 +196,12 @@ module Legion
                 }
               end
 
-              private
-
               def cross_pollinate_guard(seed_id_a, seed_id_b)
                 return { cross_pollinated: false, reason: :seed_a_not_found } unless @seeds[seed_id_a]
                 return { cross_pollinated: false, reason: :seed_b_not_found } unless @seeds[seed_id_b]
-                return { cross_pollinated: false, reason: :capacity_exceeded } if @seeds.size >= MAX_SEEDS
+                if @seeds.size >= Legion::Extensions::Agentic::Imagination::Genesis::Helpers::Constants::MAX_SEEDS
+                  return { cross_pollinated: false, reason: :capacity_exceeded }
+                end
 
                 nil
               end
@@ -197,7 +211,7 @@ module Legion
                 plant(
                   raw_material:          (seed_a.raw_material + seed_b.raw_material).uniq,
                   domain:                pick_domain(seed_a.domain, seed_b.domain, child_novelty),
-                  germination_potential: DEFAULT_GERMINATION + GERMINATION_BOOST,
+                  germination_potential: Legion::Extensions::Agentic::Imagination::Genesis::Helpers::Constants::DEFAULT_GERMINATION + Legion::Extensions::Agentic::Imagination::Genesis::Helpers::Constants::GERMINATION_BOOST,
                   novelty_score:         child_novelty,
                   viability:             combined_viability
                 )
@@ -213,7 +227,7 @@ module Legion
               def cross_novelty(score_a, score_b)
                 base    = [score_a, score_b].max
                 synergy = (score_a - score_b).abs * 0.5
-                (base + synergy + GERMINATION_BOOST).clamp(0.0, 1.0).round(10)
+                (base + synergy + Legion::Extensions::Agentic::Imagination::Genesis::Helpers::Constants::GERMINATION_BOOST).clamp(0.0, 1.0).round(10)
               end
 
               def pick_domain(domain_a, domain_b, novelty)
@@ -234,7 +248,7 @@ module Legion
                 all_domains.tally
               end
 
-              def record_genesis_event(concept:, seed:)
+              def record_genesis_event(concept:, seed:, **)
                 @genesis_events << {
                   concept_id: concept.concept_id,
                   name:       concept.name,

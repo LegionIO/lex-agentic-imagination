@@ -5,7 +5,7 @@ require 'legion/extensions/agentic/imagination/mental_simulation/helpers/client'
 RSpec.describe Legion::Extensions::Agentic::Imagination::MentalSimulation::Runners::MentalSimulation do
   let(:client) { Legion::Extensions::Agentic::Imagination::MentalSimulation::Client.new }
 
-  def create_and_populate_simulation(favorable: true)
+  def create_and_populate_simulation(favorable: true, **)
     result = client.create_mental_simulation(label: 'test plan', domain: :infrastructure)
     sim_id = result[:simulation_id]
     if favorable

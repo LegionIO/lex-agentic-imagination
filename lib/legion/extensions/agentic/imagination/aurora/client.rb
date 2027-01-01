@@ -12,10 +12,10 @@ module Legion
       module Imagination
         module Aurora
           class Client
-            include Runners::CognitiveAurora
+            include Legion::Extensions::Agentic::Imagination::Aurora::Runners::CognitiveAurora
 
             def initialize(**)
-              @default_engine = Helpers::AuroraEngine.new
+              @default_engine = Legion::Extensions::Agentic::Imagination::Aurora::Helpers::AuroraEngine.new
             end
           end
         end

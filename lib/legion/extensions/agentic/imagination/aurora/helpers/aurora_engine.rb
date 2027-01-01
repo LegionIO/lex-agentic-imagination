@@ -7,18 +7,18 @@ module Legion
         module Aurora
           module Helpers
             class AuroraEngine
-              include Constants
+              include Legion::Extensions::Agentic::Imagination::Aurora::Helpers::Constants
 
               def initialize
                 @events = []
                 @spectral_bands = {}
               end
 
-              def detect_aurora(type:, domain:, contributing_subsystems:, luminosity:, harmony_score:)
-                return nil unless AURORA_TYPES.include?(type.to_sym)
-                return nil unless DOMAINS.include?(domain.to_sym)
+              def detect_aurora(type:, domain:, contributing_subsystems:, luminosity:, harmony_score:, **)
+                return nil unless Legion::Extensions::Agentic::Imagination::Aurora::Helpers::Constants::AURORA_TYPES.include?(type.to_sym)
+                return nil unless Legion::Extensions::Agentic::Imagination::Aurora::Helpers::Constants::DOMAINS.include?(domain.to_sym)
 
-                event = AuroraEvent.new(
+                event = Legion::Extensions::Agentic::Imagination::Aurora::Helpers::AuroraEvent.new(
                   aurora_type:             type,
                   domain:                  domain,
                   contributing_subsystems: contributing_subsystems,
@@ -26,7 +26,7 @@ module Legion
                   harmony_score:           harmony_score
                 )
 
-                prune_events if @events.size >= MAX_EVENTS
+                prune_events if @events.size >= Legion::Extensions::Agentic::Imagination::Aurora::Helpers::Constants::MAX_EVENTS
 
                 @events << event
                 register_in_band(event)
@@ -54,7 +54,7 @@ module Legion
               end
 
               def spectral_distribution
-                AURORA_TYPES.each_with_object({}) do |type, dist|
+                Legion::Extensions::Agentic::Imagination::Aurora::Helpers::Constants::AURORA_TYPES.each_with_object({}) do |type, dist|
                   band = @spectral_bands[type]
                   dist[type] = band ? band.intensity : 0.0
                 end
@@ -78,7 +78,7 @@ module Legion
                 @events.size
               end
 
-              def most_brilliant(limit: 5)
+              def most_brilliant(limit: 5, **)
                 @events.sort_by { |e| -e.luminosity }.first(limit)
               end
 
@@ -95,8 +95,8 @@ module Legion
                   harmonious_count:      harmonious_events.size,
                   active_band_count:     active_bands.size,
                   spectral_distribution: spectral_distribution,
-                  luminosity_label:      Constants.label_for(overall_luminosity, LUMINOSITY_LABELS),
-                  harmony_label:         Constants.label_for(overall_harmony, HARMONY_LABELS)
+                  luminosity_label:      Legion::Extensions::Agentic::Imagination::Aurora::Helpers::Constants.label_for(overall_luminosity, Legion::Extensions::Agentic::Imagination::Aurora::Helpers::Constants::LUMINOSITY_LABELS),
+                  harmony_label:         Legion::Extensions::Agentic::Imagination::Aurora::Helpers::Constants.label_for(overall_harmony, Legion::Extensions::Agentic::Imagination::Aurora::Helpers::Constants::HARMONY_LABELS)
                 }
               end
 
@@ -104,11 +104,9 @@ module Legion
                 @events.dup
               end
 
-              private
-
               def register_in_band(event)
                 type = event.aurora_type
-                @spectral_bands[type] ||= SpectralBand.new(aurora_type: type)
+                @spectral_bands[type] ||= Legion::Extensions::Agentic::Imagination::Aurora::Helpers::SpectralBand.new(aurora_type: type)
                 @spectral_bands[type].add_event(event)
               end
 

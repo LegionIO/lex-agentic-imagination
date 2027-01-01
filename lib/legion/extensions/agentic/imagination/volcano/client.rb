@@ -6,12 +6,12 @@ module Legion
       module Imagination
         module Volcano
           class Client
-            include Runners::CognitiveVolcano
+            include Legion::Extensions::Agentic::Imagination::Volcano::Runners::CognitiveVolcano
 
             attr_reader :engine
 
             def initialize(engine: nil, **)
-              @engine = engine || Helpers::VolcanoEngine.new
+              @engine = engine || Legion::Extensions::Agentic::Imagination::Volcano::Helpers::VolcanoEngine.new
             end
 
             def create_magma(magma_type:, domain:, content:, source:, pressure: 0.0, **)
@@ -24,7 +24,7 @@ module Legion
                     structural_integrity: structural_integrity, engine: @engine)
             end
 
-            def pressurize(magma_id:, rate: Helpers::Constants::PRESSURE_RATE, **)
+            def pressurize(magma_id:, rate: Legion::Extensions::Agentic::Imagination::Volcano::Helpers::Constants::PRESSURE_RATE, **)
               super(magma_id: magma_id, rate: rate, engine: @engine)
             end
 

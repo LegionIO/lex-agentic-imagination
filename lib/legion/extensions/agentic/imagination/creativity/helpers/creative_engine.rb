@@ -9,26 +9,26 @@ module Legion
             class CreativeEngine
               attr_reader :creative_potential, :idea_store
 
-              def initialize(idea_store: nil)
-                @idea_store         = idea_store || IdeaStore.new
+              def initialize(idea_store: nil, **)
+                @idea_store         = idea_store || Legion::Extensions::Agentic::Imagination::Creativity::Helpers::IdeaStore.new
                 @creative_potential = 0.0
               end
 
-              def diverge(prompt:, count: 5)
+              def diverge(prompt:, count: 5, **)
                 count = [count.to_i, 1].max
                 seeds = extract_seeds(prompt)
                 ideas = []
 
                 count.times do |i|
                   quality = diverge_quality_scores(i, count)
-                  idea    = Idea.new(
+                  idea    = Legion::Extensions::Agentic::Imagination::Creativity::Helpers::Idea.new(
                     mode:           :divergent,
                     seed_concepts:  seeds + [@idea_store.seed_buffer.sample].compact,
                     description:    "#{prompt} — variant #{i + 1}",
                     quality_scores: quality
                   )
                   novelty        = @idea_store.compute_novelty(idea)
-                  idea_with_nov  = Idea.new(
+                  idea_with_nov  = Legion::Extensions::Agentic::Imagination::Creativity::Helpers::Idea.new(
                     mode:           :divergent,
                     seed_concepts:  idea.seed_concepts,
                     description:    idea.description,
@@ -42,7 +42,7 @@ module Legion
                 ideas
               end
 
-              def converge(ideas:)
+              def converge(ideas:, **)
                 return [] if ideas.nil? || ideas.empty?
 
                 ranked = ideas
@@ -52,12 +52,12 @@ module Legion
                 ranked
               end
 
-              def blend(concept_a:, concept_b:)
+              def blend(concept_a:, concept_b:, **)
                 set_a    = Set.new(Array(concept_a).map(&:to_sym))
                 set_b    = Set.new(Array(concept_b).map(&:to_sym))
                 distance = jaccard_distance(set_a, set_b)
 
-                return too_similar_result(distance) if distance < Constants::BLEND_DISTANCE_MIN
+                return too_similar_result(distance) if distance < Legion::Extensions::Agentic::Imagination::Creativity::Helpers::Constants::BLEND_DISTANCE_MIN
 
                 idea = build_blended_idea(set_a, set_b, distance, concept_a, concept_b)
                 @idea_store.add(idea)
@@ -82,12 +82,10 @@ module Legion
                 end
               end
 
-              private
-
               def too_similar_result(distance)
                 {
                   status:  :too_similar,
-                  message: "Concepts are too similar (distance=#{distance.round(3)}, min=#{Constants::BLEND_DISTANCE_MIN})"
+                  message: "Concepts are too similar (distance=#{distance.round(3)}, min=#{Legion::Extensions::Agentic::Imagination::Creativity::Helpers::Constants::BLEND_DISTANCE_MIN})"
                 }
               end
 
@@ -99,13 +97,13 @@ module Legion
                   originality: distance.clamp(0.0, 1.0),
                   elaboration: 0.4
                 }
-                draft   = Idea.new(mode: :combinational, seed_concepts: blended_seeds,
-                                   description: "Blend of [#{concept_a}] and [#{concept_b}]",
-                                   quality_scores: quality)
+                draft   = Legion::Extensions::Agentic::Imagination::Creativity::Helpers::Idea.new(mode: :combinational, seed_concepts: blended_seeds,
+                                                                                                  description: "Blend of [#{concept_a}] and [#{concept_b}]",
+                                                                                                  quality_scores: quality)
                 novelty = @idea_store.compute_novelty(draft)
-                Idea.new(mode: :combinational, seed_concepts: blended_seeds,
-                         description: draft.description,
-                         quality_scores: quality.merge(originality: novelty))
+                Legion::Extensions::Agentic::Imagination::Creativity::Helpers::Idea.new(mode: :combinational, seed_concepts: blended_seeds,
+                                                                                        description: draft.description,
+                                                                                        quality_scores: quality.merge(originality: novelty))
               end
 
               def extract_seeds(prompt)
@@ -126,7 +124,7 @@ module Legion
                 return if ideas.empty?
 
                 avg_quality = ideas.sum(&:composite_quality) / ideas.size.to_f
-                @creative_potential = ema(@creative_potential, avg_quality, Constants::CREATIVITY_ALPHA)
+                @creative_potential = ema(@creative_potential, avg_quality, Legion::Extensions::Agentic::Imagination::Creativity::Helpers::Constants::CREATIVITY_ALPHA)
               end
 
               def ema(current, observed, alpha)

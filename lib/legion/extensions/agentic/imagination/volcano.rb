@@ -1,13 +1,13 @@
 # frozen_string_literal: true
 
 require 'securerandom'
-require_relative 'volcano/version'
-require_relative 'volcano/helpers/constants'
-require_relative 'volcano/helpers/magma'
-require_relative 'volcano/helpers/chamber'
-require_relative 'volcano/helpers/volcano_engine'
-require_relative 'volcano/runners/cognitive_volcano'
-require_relative 'volcano/client'
+require 'legion/extensions/agentic/imagination/volcano/version'
+require 'legion/extensions/agentic/imagination/volcano/helpers/constants'
+require 'legion/extensions/agentic/imagination/volcano/helpers/magma'
+require 'legion/extensions/agentic/imagination/volcano/helpers/chamber'
+require 'legion/extensions/agentic/imagination/volcano/helpers/volcano_engine'
+require 'legion/extensions/agentic/imagination/volcano/runners/cognitive_volcano'
+require 'legion/extensions/agentic/imagination/volcano/client'
 
 module Legion
   module Extensions

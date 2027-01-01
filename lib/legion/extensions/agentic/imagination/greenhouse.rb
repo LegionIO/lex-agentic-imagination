@@ -1,13 +1,13 @@
 # frozen_string_literal: true
 
 require 'securerandom'
-require_relative 'greenhouse/version'
-require_relative 'greenhouse/helpers/constants'
-require_relative 'greenhouse/helpers/seedling'
-require_relative 'greenhouse/helpers/greenhouse'
-require_relative 'greenhouse/helpers/greenhouse_engine'
-require_relative 'greenhouse/runners/cognitive_greenhouse'
-require_relative 'greenhouse/client'
+require 'legion/extensions/agentic/imagination/greenhouse/version'
+require 'legion/extensions/agentic/imagination/greenhouse/helpers/constants'
+require 'legion/extensions/agentic/imagination/greenhouse/helpers/seedling'
+require 'legion/extensions/agentic/imagination/greenhouse/helpers/greenhouse'
+require 'legion/extensions/agentic/imagination/greenhouse/helpers/greenhouse_engine'
+require 'legion/extensions/agentic/imagination/greenhouse/runners/cognitive_greenhouse'
+require 'legion/extensions/agentic/imagination/greenhouse/client'
 
 module Legion
   module Extensions

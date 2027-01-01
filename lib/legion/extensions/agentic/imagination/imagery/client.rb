@@ -6,12 +6,12 @@ module Legion
       module Imagination
         module Imagery
           class Client
-            include Runners::Imagination
+            include Legion::Extensions::Agentic::Imagination::Imagery::Runners::Imagination
 
             attr_reader :simulation_store
 
             def initialize(simulation_store: nil, **)
-              @simulation_store = simulation_store || Helpers::SimulationStore.new
+              @simulation_store = simulation_store || Legion::Extensions::Agentic::Imagination::Imagery::Helpers::SimulationStore.new
             end
           end
         end

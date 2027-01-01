@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'legion/logging/helper'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,6 +9,8 @@ module Legion
         module Lucidity
           module Helpers
             class LucidityEngine
+              include Legion::Logging::Helper
+
               attr_reader :journal
 
               def initialize
@@ -16,9 +20,9 @@ module Legion
 
               def begin_dream(theme:, content:, vividness: 0.5, stability: 0.7,
                               emotional_tone: :neutral, lucidity_level: 0.0, **)
-                evict_oldest_dream! if @dreams.size >= Constants::MAX_DREAMS
+                evict_oldest_dream! if @dreams.size >= Legion::Extensions::Agentic::Imagination::Lucidity::Helpers::Constants::MAX_DREAMS
 
-                state = DreamState.new(
+                state = Legion::Extensions::Agentic::Imagination::Lucidity::Helpers::DreamState.new(
                   theme:          theme,
                   content:        content,
                   vividness:      vividness,
@@ -50,6 +54,7 @@ module Legion
                   false_awakening: result[:false_awakening]
                 }
               rescue ArgumentError => e
+                handle_exception(e, level: :warn, operation: :reality_test)
                 { success: false, error: e.message }
               end
 
@@ -68,7 +73,7 @@ module Legion
                 return { success: false, error: 'dream is not active' } unless state.active?
 
                 state.end!
-                entry = JournalEntry.new(dream_state: state, insights: insights)
+                entry = Legion::Extensions::Agentic::Imagination::Lucidity::Helpers::JournalEntry.new(dream_state: state, insights: insights)
                 add_journal_entry(entry)
 
                 {
@@ -114,8 +119,6 @@ module Legion
                 results.sort_by { |t| -t[:occurrences] }
               end
 
-              private
-
               def compute_avg_lucidity
                 (@journal.sum(&:lucidity_achieved) / @journal.size.to_f).round(10)
               end
@@ -154,7 +157,7 @@ module Legion
               end
 
               def add_journal_entry(entry)
-                @journal.shift while @journal.size >= Constants::MAX_JOURNAL_ENTRIES
+                @journal.shift while @journal.size >= Legion::Extensions::Agentic::Imagination::Lucidity::Helpers::Constants::MAX_JOURNAL_ENTRIES
                 @journal << entry
               end
 

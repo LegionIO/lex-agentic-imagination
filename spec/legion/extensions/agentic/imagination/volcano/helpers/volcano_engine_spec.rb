@@ -4,11 +4,11 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Volcano::Helpers::Volca
   let(:constants) { Legion::Extensions::Agentic::Imagination::Volcano::Helpers::Constants }
   let(:engine)    { described_class.new }
 
-  def add_magma(type: :suppression, pressure: 0.0)
+  def add_magma(type: :suppression, pressure: 0.0, **)
     engine.create_magma(magma_type: type, domain: :test, content: 'x', source: 'y', pressure: pressure)
   end
 
-  def add_chamber(name: 'test')
+  def add_chamber(name: 'test', **)
     engine.create_chamber(name: name)
   end
 

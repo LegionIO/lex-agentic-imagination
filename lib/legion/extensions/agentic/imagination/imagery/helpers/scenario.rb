@@ -9,7 +9,7 @@ module Legion
             class Scenario
               attr_reader :scenario_id, :action, :context, :outcomes, :evaluation, :created_at
 
-              def initialize(action:, context: {})
+              def initialize(action:, context: {}, **)
                 @scenario_id = SecureRandom.uuid
                 @action = action
                 @context = context
@@ -61,7 +61,7 @@ module Legion
                 reversible_count.to_f / @outcomes.size
               end
 
-              def evaluate(weights: Constants::EVALUATION_WEIGHTS, alignment: 0.5, novelty: 0.5)
+              def evaluate(weights: Legion::Extensions::Agentic::Imagination::Imagery::Helpers::Constants::EVALUATION_WEIGHTS, alignment: 0.5, novelty: 0.5, **)
                 @evaluation = {
                   expected_value: expected_value,
                   risk:           risk_score,
@@ -86,8 +86,6 @@ module Legion
                   created_at:     @created_at
                 }
               end
-
-              private
 
               def classify_valence(value)
                 if value > 0.5

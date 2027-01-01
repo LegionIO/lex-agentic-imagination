@@ -6,10 +6,10 @@ module Legion
       module Imagination
         module Liminal
           class Client
-            include Runners::CognitiveLiminal
+            include Legion::Extensions::Agentic::Imagination::Liminal::Runners::CognitiveLiminal
 
-            def initialize
-              @default_engine = Helpers::LiminalEngine.new
+            def initialize(**)
+              @default_engine = Legion::Extensions::Agentic::Imagination::Liminal::Helpers::LiminalEngine.new
             end
           end
         end

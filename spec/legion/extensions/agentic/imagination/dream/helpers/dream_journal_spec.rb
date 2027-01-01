@@ -88,6 +88,22 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::DreamJo
     expect(described_class.recent(scope: scope).map { |entry| entry[:narrative] }).to eq(['second'])
   end
 
+  it 'checks older evidence headers without bringing prior prose or another partition into the selection' do
+    key = described_class.scope(partition: partition)
+    requested = %w[old outside current].map { |text| Digest::SHA256.hexdigest(text) }
+    older = described_class.write_entry(results: {}, phase_data: { journal_scope: key, signatures: [requested.first],
+                                                                 journal_narrative: 'Do not read this prose.' })
+    other = described_class.scope(partition: 'other')
+    described_class.write_entry(results: {}, phase_data: { journal_scope: other, signatures: [requested[1]], journal_narrative: nil })
+    2.times { described_class.write_entry(results: {}, phase_data: { journal_scope: key, signatures: [requested.last], journal_narrative: nil }) }
+
+    expect(described_class).not_to receive(:read_entry)
+    expect(File).to receive(:open).with(older, File::RDONLY | File::NOFOLLOW).once.and_call_original
+    projected = described_class.reviewed(scopes: [key], signatures: requested.to_set, since: 0)
+    expect(projected.keys).to eq([requested.first])
+    expect(described_class.reviewed(scopes: [key], signatures: requested.to_set, since: Time.now.to_f)).to eq({})
+  end
+
   it 'reads the most recent entries across agent and infra for a verified process only' do
     journal(name: 'agent.sam.node-a', write: 'Oldest')
     journal(name: 'infra.sam.node-a', write: 'Middle')

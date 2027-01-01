@@ -2,13 +2,13 @@
 
 require 'securerandom'
 
-require_relative 'garden/version'
-require_relative 'garden/helpers/constants'
-require_relative 'garden/helpers/plant'
-require_relative 'garden/helpers/plot'
-require_relative 'garden/helpers/garden_engine'
-require_relative 'garden/runners/cognitive_garden'
-require_relative 'garden/client'
+require 'legion/extensions/agentic/imagination/garden/version'
+require 'legion/extensions/agentic/imagination/garden/helpers/constants'
+require 'legion/extensions/agentic/imagination/garden/helpers/plant'
+require 'legion/extensions/agentic/imagination/garden/helpers/plot'
+require 'legion/extensions/agentic/imagination/garden/helpers/garden_engine'
+require 'legion/extensions/agentic/imagination/garden/runners/cognitive_garden'
+require 'legion/extensions/agentic/imagination/garden/client'
 
 module Legion
   module Extensions

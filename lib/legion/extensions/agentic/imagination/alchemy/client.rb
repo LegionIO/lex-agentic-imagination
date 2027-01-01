@@ -6,7 +6,7 @@ module Legion
       module Imagination
         module Alchemy
           class Client
-            include Runners::CognitiveAlchemy
+            include Legion::Extensions::Agentic::Imagination::Alchemy::Runners::CognitiveAlchemy
           end
         end
       end

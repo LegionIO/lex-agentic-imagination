@@ -12,18 +12,18 @@ module Legion
               attr_accessor :magnitude
 
               def initialize(name:, domain:, content:,
-                             magnitude: nil, spectral_class: nil)
+                             magnitude: nil, spectral_class: nil, **)
                 validate_domain!(domain)
                 assign_core(name, domain, content)
                 assign_metadata(magnitude, spectral_class)
               end
 
-              def dim!(rate: Constants::MAGNITUDE_DECAY)
+              def dim!(rate: Legion::Extensions::Agentic::Imagination::Constellation::Helpers::Constants::MAGNITUDE_DECAY, **)
                 @magnitude = (@magnitude - rate.abs).clamp(0.0, 1.0).round(10)
                 self
               end
 
-              def brighten!(boost: 0.1)
+              def brighten!(boost: 0.1, **)
                 @magnitude = (@magnitude + boost.abs).clamp(0.0, 1.0).round(10)
                 self
               end
@@ -41,7 +41,9 @@ module Legion
               end
 
               def magnitude_label
-                Constants.label_for(Constants::MAGNITUDE_LABELS, @magnitude)
+                Legion::Extensions::Agentic::Imagination::Constellation::Helpers::Constants.label_for(
+                  Legion::Extensions::Agentic::Imagination::Constellation::Helpers::Constants::MAGNITUDE_LABELS, @magnitude
+                )
               end
 
               def to_h
@@ -60,8 +62,6 @@ module Legion
                 }
               end
 
-              private
-
               def assign_core(name, domain, content)
                 @id      = SecureRandom.uuid
                 @name    = name.to_s
@@ -71,17 +71,17 @@ module Legion
 
               def assign_metadata(magnitude, spectral_class)
                 @magnitude         = (magnitude || 0.5).to_f.clamp(0.0, 1.0).round(10)
-                @spectral_class    = (spectral_class || Constants::SPECTRAL_CLASSES.sample).to_sym
+                @spectral_class    = (spectral_class || Legion::Extensions::Agentic::Imagination::Constellation::Helpers::Constants::SPECTRAL_CLASSES.sample).to_sym
                 @discovered_at     = Time.now.utc
                 @constellation_ids = []
               end
 
               def validate_domain!(val)
-                return if Constants::DOMAINS.include?(val.to_sym)
+                return if Legion::Extensions::Agentic::Imagination::Constellation::Helpers::Constants::DOMAINS.include?(val.to_sym)
 
                 raise ArgumentError,
                       "unknown domain: #{val.inspect}; " \
-                      "must be one of #{Constants::DOMAINS.inspect}"
+                      "must be one of #{Legion::Extensions::Agentic::Imagination::Constellation::Helpers::Constants::DOMAINS.inspect}"
               end
             end
           end

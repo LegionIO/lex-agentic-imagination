@@ -44,6 +44,10 @@ module Legion
           define_method(:generate_task?) { value }
         end
 
+        def self.run_now(value)
+          define_method(:run_now?) { value }
+        end
+
         def use_runner? = true
         def generate_task? = false
         def run_now? = false

@@ -38,9 +38,11 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Imagery::Runners::Imagi
       expect(aggressive[:recommendation]).not_to be_nil
     end
 
-    it 'rejects invalid mode' do
-      result = client.simulate(actions: %w[deploy], mode: :nonexistent_value)
-      expect(result).to be_nil
+    it 'rejects invalid modes visibly without storing history' do
+      [:nonexistent_value, nil, false, "\xFF".dup.force_encoding('UTF-8')].each do |mode|
+        expect(client.simulate(actions: %w[deploy], mode: mode)).to eq(success: false, error: :invalid_mode)
+      end
+      expect(client.simulation_store.size).to eq(0)
     end
 
     it 'accepts all MODES' do
@@ -51,9 +53,11 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Imagery::Runners::Imagi
       end
     end
 
-    it 'rejects invalid risk_tolerance' do
-      result = client.simulate(actions: %w[deploy], risk_tolerance: :nonexistent_value)
-      expect(result).to be_nil
+    it 'rejects invalid risk tolerances visibly without storing history' do
+      [:nonexistent_value, nil, false, "\xFF".dup.force_encoding('UTF-8')].each do |risk|
+        expect(client.simulate(actions: %w[deploy], risk_tolerance: risk)).to eq(success: false, error: :invalid_risk_tolerance)
+      end
+      expect(client.simulation_store.size).to eq(0)
     end
 
     it 'accepts all RISK_TOLERANCES' do

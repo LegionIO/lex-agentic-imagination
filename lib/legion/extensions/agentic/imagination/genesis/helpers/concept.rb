@@ -13,9 +13,9 @@ module Legion
               attr_accessor :maturity, :connections, :utility_score, :adoption_count
 
               def initialize(name:, definition:, parent_seed_id:, domain:,
-                             maturity: 0.0, connections: [], utility_score: 0.0, adoption_count: 0)
-                unless Constants::SEED_DOMAINS.include?(domain.to_sym)
-                  raise ArgumentError, "invalid domain: #{domain.inspect}; must be one of #{Constants::SEED_DOMAINS.inspect}"
+                             maturity: 0.0, connections: [], utility_score: 0.0, **opts)
+                unless Legion::Extensions::Agentic::Imagination::Genesis::Helpers::Constants::SEED_DOMAINS.include?(domain.to_sym)
+                  raise ArgumentError, "invalid domain: #{domain.inspect}; must be one of #{Legion::Extensions::Agentic::Imagination::Genesis::Helpers::Constants::SEED_DOMAINS.inspect}"
                 end
 
                 @concept_id     = SecureRandom.uuid
@@ -26,29 +26,34 @@ module Legion
                 @maturity       = maturity.clamp(0.0, 1.0).round(10)
                 @connections    = Array(connections).dup
                 @utility_score  = utility_score.clamp(0.0, 1.0).round(10)
-                @adoption_count = adoption_count.to_i
+                @adoption_count = opts.fetch(:adoption_count, 0).to_i
                 @born_at        = Time.now.utc
               end
 
               def maturity_label
-                Constants.label_for(Constants::MATURITY_LABELS, maturity)
+                Legion::Extensions::Agentic::Imagination::Genesis::Helpers::Constants.label_for(
+                  Legion::Extensions::Agentic::Imagination::Genesis::Helpers::Constants::MATURITY_LABELS, maturity
+                )
               end
 
               def fitness_label
-                Constants.label_for(Constants::FITNESS_LABELS, utility_score)
+                Legion::Extensions::Agentic::Imagination::Genesis::Helpers::Constants.label_for(
+                  Legion::Extensions::Agentic::Imagination::Genesis::Helpers::Constants::FITNESS_LABELS, utility_score
+                )
               end
 
               def adopt!
                 @adoption_count += 1
-                @utility_score   = (@utility_score + Constants::ADOPTION_BONUS).clamp(0.0, 1.0).round(10)
-                @maturity        = (@maturity + Constants::MATURITY_BOOST).clamp(0.0, 1.0).round(10)
+                @utility_score   = (@utility_score + Legion::Extensions::Agentic::Imagination::Genesis::Helpers::Constants::ADOPTION_BONUS).clamp(0.0,
+                                                                                                                                                  1.0).round(10)
+                @maturity = (@maturity + Legion::Extensions::Agentic::Imagination::Genesis::Helpers::Constants::MATURITY_BOOST).clamp(0.0, 1.0).round(10)
               end
 
-              def nurture!(boost: Constants::MATURITY_BOOST)
+              def nurture!(boost: Legion::Extensions::Agentic::Imagination::Genesis::Helpers::Constants::MATURITY_BOOST, **)
                 @maturity = (@maturity + boost).clamp(0.0, 1.0).round(10)
               end
 
-              def decay!(rate: Constants::MATURITY_DECAY)
+              def decay!(rate: Legion::Extensions::Agentic::Imagination::Genesis::Helpers::Constants::MATURITY_DECAY, **)
                 @maturity = (@maturity - rate).clamp(0.0, 1.0).round(10)
               end
 

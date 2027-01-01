@@ -1,5 +1,8 @@
 # frozen_string_literal: true
 
+require 'legion/logging/helper'
+require 'legion/extensions/agentic/imagination/creativity/helpers/ideation'
+
 module Legion
   module Extensions
     module Agentic
@@ -7,6 +10,11 @@ module Legion
         module Creativity
           module Runners
             module Creativity
+              include Legion::Logging::Helper
+
+              extend self
+
+              include Legion::Extensions::Agentic::Imagination::Creativity::Helpers::Ideation
               include Legion::Extensions::Helpers::Lex if Legion::Extensions.const_defined?(:Helpers, false) &&
                                                           Legion::Extensions::Helpers.const_defined?(:Lex, false)
 
@@ -17,8 +25,10 @@ module Legion
                 emerged = creative_engine.incubate
                 store   = creative_engine.idea_store
 
-                log.debug("[creativity] tick: seeds=#{seeds.size} emerged=#{emerged.size} " \
-                          "active=#{store.active_count} potential=#{creative_engine.creative_potential.round(3)}")
+                log.info do
+                  "[creativity] tick: seeds=#{seeds.size} emerged=#{emerged.size} " \
+                    "active=#{store.active_count} potential=#{creative_engine.creative_potential.round(3)}"
+                end
 
                 {
                   emerged_count:      emerged.size,
@@ -32,8 +42,10 @@ module Legion
               def diverge(prompt:, count: 5, **)
                 ideas = creative_engine.diverge(prompt: prompt, count: count)
 
-                log.debug("[creativity] diverge: prompt=#{prompt.inspect} count=#{ideas.size} " \
-                          "potential=#{creative_engine.creative_potential.round(3)}")
+                log.info do
+                  "[creativity] diverge: prompt_bytes=#{prompt.to_s.bytesize} count=#{ideas.size} " \
+                    "potential=#{creative_engine.creative_potential.round(3)}"
+                end
 
                 {
                   mode:      :divergent,
@@ -48,8 +60,9 @@ module Legion
                 result = creative_engine.blend(concept_a: concept_a, concept_b: concept_b)
 
                 if result[:status] == :ok
-                  log.debug("[creativity] blend: #{concept_a} + #{concept_b} -> " \
-                            "novelty=#{result[:idea].novelty_score.round(3)}")
+                  log.info do
+                    "[creativity] blend: novelty=#{result[:idea].novelty_score.round(3)}"
+                  end
                   {
                     status:    :ok,
                     mode:      :combinational,
@@ -57,7 +70,7 @@ module Legion
                     potential: creative_engine.creative_potential.round(4)
                   }
                 else
-                  log.debug("[creativity] blend rejected: #{result[:message]}")
+                  log.info { "[creativity] blend rejected: #{result[:message]}" }
                   result
                 end
               end
@@ -66,7 +79,7 @@ module Legion
                 emerged = creative_engine.idea_store.by_state(:emerged)
                 ranked  = creative_engine.converge(ideas: emerged)
 
-                log.debug("[creativity] evaluate: #{ranked.size} ideas ranked")
+                log.debug { "[creativity] evaluate: #{ranked.size} ideas ranked" }
 
                 {
                   evaluated_count: ranked.size,
@@ -79,15 +92,15 @@ module Legion
                 idea = creative_engine.idea_store.ideas.find { |i| i.id == idea_id }
 
                 unless idea
-                  log.debug("[creativity] adopt: idea_id=#{idea_id} not found")
+                  log.info { "[creativity] adopt: idea_id=#{idea_id} not found" }
                   return { status: :not_found, idea_id: idea_id }
                 end
 
                 if idea.adopt!
-                  log.debug("[creativity] adopt: idea_id=#{idea_id} adopted")
+                  log.info { "[creativity] adopt: idea_id=#{idea_id} adopted" }
                   { status: :adopted, idea: idea.to_h }
                 else
-                  log.debug("[creativity] adopt: idea_id=#{idea_id} state=#{idea.state} not adoptable")
+                  log.info { "[creativity] adopt: idea_id=#{idea_id} state=#{idea.state} not adoptable" }
                   { status: :not_adoptable, idea_id: idea_id, current_state: idea.state }
                 end
               end
@@ -96,8 +109,10 @@ module Legion
                 store  = creative_engine.idea_store
                 best   = store.best_ideas(limit: 3)
 
-                log.debug("[creativity] status: potential=#{creative_engine.creative_potential.round(3)} " \
-                          "active=#{store.active_count}")
+                log.debug do
+                  "[creativity] status: potential=#{creative_engine.creative_potential.round(3)} " \
+                    "active=#{store.active_count}"
+                end
 
                 {
                   creative_potential: creative_engine.creative_potential.round(4),
@@ -110,7 +125,7 @@ module Legion
 
               def creativity_stats(**)
                 store = creative_engine.idea_store
-                log.debug('[creativity] stats')
+                log.debug { '[creativity] stats' }
 
                 adopted   = store.by_state(:adopted)
                 discarded = store.by_state(:discarded)
@@ -127,45 +142,6 @@ module Legion
                   tick_count:         store.tick_count,
                   seed_buffer_size:   store.seed_buffer.size
                 }
-              end
-
-              private
-
-              def creative_engine
-                @creative_engine ||= Helpers::CreativeEngine.new
-              end
-
-              def harvest_seeds(tick_results)
-                seeds = []
-                seeds += extract_key_concepts(tick_results.dig(:memory_retrieval, :domains) || [])
-                seeds += extract_key_concepts(tick_results.dig(:attention, :focus_domain) ? [tick_results.dig(:attention, :focus_domain)] : [])
-                seeds += extract_key_concepts(tick_results.dig(:prediction_engine, :active_domains) || [])
-                seeds += extract_key_concepts(tick_results.dig(:volition, :current_domain) ? [tick_results.dig(:volition, :current_domain)] : [])
-                seeds.uniq
-              end
-
-              def extract_key_concepts(domains)
-                Array(domains).map { |d| d.to_s.split(/\W+/) }.flatten.map(&:to_sym).reject { |s| s.to_s.empty? }
-              end
-
-              def adoption_rate(adopted, discarded)
-                total = adopted.size + discarded.size
-                return 0.0 if total.zero?
-
-                (adopted.size.to_f / total).round(4)
-              end
-
-              def mode_breakdown(store)
-                Helpers::Constants::CREATIVITY_MODES.to_h do |mode|
-                  [mode, store.ideas.count { |i| i.mode == mode }]
-                end
-              end
-
-              def average_quality(store)
-                scored = store.ideas.select { |i| %i[evaluated adopted discarded].include?(i.state) }
-                return 0.0 if scored.empty?
-
-                (scored.sum(&:composite_quality) / scored.size.to_f).round(4)
               end
             end
           end

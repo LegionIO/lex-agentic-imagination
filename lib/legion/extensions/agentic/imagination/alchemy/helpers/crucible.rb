@@ -11,7 +11,7 @@ module Legion
                           :heat, :pressure, :started_at, :completed_at
 
               def initialize(reaction_type:, input_ids:,
-                             heat: 0.5, pressure: 0.5)
+                             heat: 0.5, pressure: 0.5, **)
                 validate_reaction!(reaction_type)
                 @id            = SecureRandom.uuid
                 @reaction_type = reaction_type.to_sym
@@ -62,14 +62,12 @@ module Legion
                 }
               end
 
-              private
-
               def validate_reaction!(val)
-                return if Constants::REACTION_TYPES.include?(val.to_sym)
+                return if Legion::Extensions::Agentic::Imagination::Alchemy::Helpers::Constants::REACTION_TYPES.include?(val.to_sym)
 
                 raise ArgumentError,
                       "unknown reaction type: #{val.inspect}; " \
-                      "must be one of #{Constants::REACTION_TYPES.inspect}"
+                      "must be one of #{Legion::Extensions::Agentic::Imagination::Alchemy::Helpers::Constants::REACTION_TYPES.inspect}"
               end
             end
           end

@@ -1,11 +1,11 @@
 # frozen_string_literal: true
 
-require_relative 'liminal/version'
-require_relative 'liminal/helpers/constants'
-require_relative 'liminal/helpers/threshold_crossing'
-require_relative 'liminal/helpers/liminal_engine'
-require_relative 'liminal/runners/cognitive_liminal'
-require_relative 'liminal/client'
+require 'legion/extensions/agentic/imagination/liminal/version'
+require 'legion/extensions/agentic/imagination/liminal/helpers/constants'
+require 'legion/extensions/agentic/imagination/liminal/helpers/threshold_crossing'
+require 'legion/extensions/agentic/imagination/liminal/helpers/liminal_engine'
+require 'legion/extensions/agentic/imagination/liminal/runners/cognitive_liminal'
+require 'legion/extensions/agentic/imagination/liminal/client'
 
 module Legion
   module Extensions

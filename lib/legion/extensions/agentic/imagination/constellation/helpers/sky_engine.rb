@@ -12,27 +12,31 @@ module Legion
                 @constellations = {}
               end
 
-              def discover_star(name:, domain:, content:, magnitude: nil, spectral_class: nil)
-                raise ArgumentError, 'sky catalog full' if @stars.size >= Constants::MAX_STARS
-                return nil if !spectral_class.nil? && !Constants::SPECTRAL_CLASSES.include?(spectral_class.to_sym)
+              def discover_star(name:, domain:, content:, magnitude: nil, spectral_class: nil, **)
+                raise ArgumentError, 'sky catalog full' if @stars.size >= Legion::Extensions::Agentic::Imagination::Constellation::Helpers::Constants::MAX_STARS
+                if !spectral_class.nil? && !Legion::Extensions::Agentic::Imagination::Constellation::Helpers::Constants::SPECTRAL_CLASSES.include?(spectral_class.to_sym)
+                  return nil
+                end
 
-                star = Star.new(name: name, domain: domain, content: content,
-                                magnitude: magnitude, spectral_class: spectral_class)
+                star = Legion::Extensions::Agentic::Imagination::Constellation::Helpers::Star.new(name: name, domain: domain, content: content,
+                                                                                                  magnitude: magnitude, spectral_class: spectral_class)
                 @stars[star.id] = star
                 star
               end
 
-              def form_constellation(name:, pattern_type:, star_ids: [])
-                raise ArgumentError, 'too many constellations' if @constellations.size >= Constants::MAX_CONSTELLATIONS
+              def form_constellation(name:, pattern_type:, star_ids: [], **)
+                if @constellations.size >= Legion::Extensions::Agentic::Imagination::Constellation::Helpers::Constants::MAX_CONSTELLATIONS
+                  raise ArgumentError, 'too many constellations'
+                end
 
-                constellation = Constellation.new(name: name, pattern_type: pattern_type)
+                constellation = Legion::Extensions::Agentic::Imagination::Constellation::Helpers::Constellation.new(name: name, pattern_type: pattern_type)
                 @constellations[constellation.id] = constellation
 
                 star_ids.each { |sid| link_star(star_id: sid, constellation_id: constellation.id) }
                 constellation
               end
 
-              def link_star(star_id:, constellation_id:)
+              def link_star(star_id:, constellation_id:, **)
                 star = fetch_star(star_id)
                 constellation = fetch_constellation(constellation_id)
 
@@ -40,18 +44,18 @@ module Legion
                 star.join_constellation(constellation_id)
               end
 
-              def brighten_star(star_id:, boost: 0.1)
+              def brighten_star(star_id:, boost: 0.1, **)
                 fetch_star(star_id).brighten!(boost: boost)
               end
 
-              def dim_all!(rate: Constants::MAGNITUDE_DECAY)
+              def dim_all!(rate: Legion::Extensions::Agentic::Imagination::Constellation::Helpers::Constants::MAGNITUDE_DECAY, **)
                 @stars.each_value { |s| s.dim!(rate: rate) }
-                pruned = @stars.select { |_, s| s.magnitude < Constants::MIN_MAGNITUDE }.keys
+                pruned = @stars.select { |_, s| s.magnitude < Legion::Extensions::Agentic::Imagination::Constellation::Helpers::Constants::MIN_MAGNITUDE }.keys
                 pruned.each { |id| remove_star(id) }
                 { remaining: @stars.size, pruned: pruned.size }
               end
 
-              def navigate(from_star_id:, target_domain:)
+              def navigate(from_star_id:, target_domain:, **)
                 from = fetch_star(from_star_id)
                 shared = from.constellation_ids.flat_map do |cid|
                   fetch_constellation(cid).star_ids
@@ -63,20 +67,20 @@ module Legion
               end
 
               def stars_by_domain
-                counts = Constants::DOMAINS.to_h { |d| [d, 0] }
+                counts = Legion::Extensions::Agentic::Imagination::Constellation::Helpers::Constants::DOMAINS.to_h { |d| [d, 0] }
                 @stars.each_value { |s| counts[s.domain] += 1 }
                 counts
               end
 
-              def brightest(limit: 5)
+              def brightest(limit: 5, **)
                 @stars.values.sort_by { |s| -s.magnitude }.first(limit)
               end
 
-              def faintest(limit: 5)
+              def faintest(limit: 5, **)
                 @stars.values.sort_by(&:magnitude).first(limit)
               end
 
-              def largest_constellations(limit: 5)
+              def largest_constellations(limit: 5, **)
                 @constellations.values.sort_by { |c| -c.size }.first(limit)
               end
 
@@ -98,8 +102,6 @@ module Legion
               def all_constellations
                 @constellations.values
               end
-
-              private
 
               def fetch_star(id)
                 @stars.fetch(id) { raise ArgumentError, "star not found: #{id}" }

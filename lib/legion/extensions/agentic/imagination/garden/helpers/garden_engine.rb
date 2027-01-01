@@ -12,36 +12,36 @@ module Legion
                 @plots  = {}
               end
 
-              def plant_seed(plant_type:, domain:, content:, health: nil, water_level: nil)
-                raise ArgumentError, 'plant limit reached' if @plants.size >= Constants::MAX_PLANTS
+              def plant_seed(plant_type:, domain:, content:, health: nil, water_level: nil, **)
+                raise ArgumentError, 'plant limit reached' if @plants.size >= Legion::Extensions::Agentic::Imagination::Garden::Helpers::Constants::MAX_PLANTS
 
-                p = Plant.new(plant_type: plant_type, domain: domain, content: content,
-                              health: health, water_level: water_level)
+                p = Legion::Extensions::Agentic::Imagination::Garden::Helpers::Plant.new(plant_type: plant_type, domain: domain, content: content,
+                                                                                         health: health, water_level: water_level)
                 @plants[p.id] = p
                 p
               end
 
-              def create_plot(soil_type: :loamy, fertility: nil, sunlight: nil)
-                raise ArgumentError, 'plot limit reached' if @plots.size >= Constants::MAX_PLOTS
+              def create_plot(soil_type: :loamy, fertility: nil, sunlight: nil, **)
+                raise ArgumentError, 'plot limit reached' if @plots.size >= Legion::Extensions::Agentic::Imagination::Garden::Helpers::Constants::MAX_PLOTS
 
-                plot = Plot.new(soil_type: soil_type, fertility: fertility, sunlight: sunlight)
+                plot = Legion::Extensions::Agentic::Imagination::Garden::Helpers::Plot.new(soil_type: soil_type, fertility: fertility, sunlight: sunlight)
                 @plots[plot.id] = plot
                 plot
               end
 
-              def sow(plant_id:, plot_id:)
+              def sow(plant_id:, plot_id:, **)
                 fetch_plant(plant_id)
                 plot = fetch_plot(plot_id)
                 plot.sow(plant_id)
               end
 
-              def grow_plant(plant_id:, rate: Constants::GROWTH_RATE)
+              def grow_plant(plant_id:, rate: Legion::Extensions::Agentic::Imagination::Garden::Helpers::Constants::GROWTH_RATE, **)
                 plant = fetch_plant(plant_id)
                 plant.grow!(rate: rate)
                 plant
               end
 
-              def water_plant(plant_id:, amount: 0.2)
+              def water_plant(plant_id:, amount: 0.2, **)
                 plant = fetch_plant(plant_id)
                 plant.water!(amount: amount)
                 plant
@@ -55,7 +55,7 @@ module Legion
                 @plants.each_value(&:grow!)
               end
 
-              def pollinate(plant_a_id:, plant_b_id:)
+              def pollinate(plant_a_id:, plant_b_id:, **)
                 a = fetch_plant(plant_a_id)
                 b = fetch_plant(plant_b_id)
                 a.pollinate!
@@ -64,16 +64,16 @@ module Legion
               end
 
               def plants_by_type
-                counts = Constants::PLANT_TYPES.to_h { |t| [t, 0] }
+                counts = Legion::Extensions::Agentic::Imagination::Garden::Helpers::Constants::PLANT_TYPES.to_h { |t| [t, 0] }
                 @plants.each_value { |p| counts[p.plant_type] += 1 }
                 counts
               end
 
-              def healthiest(limit: 5)
+              def healthiest(limit: 5, **)
                 @plants.values.sort_by { |p| -p.health }.first(limit)
               end
 
-              def sickest(limit: 5)
+              def sickest(limit: 5, **)
                 @plants.values.sort_by(&:health).first(limit)
               end
 
@@ -119,8 +119,6 @@ module Legion
               def all_plots
                 @plots.values
               end
-
-              private
 
               def fetch_plant(id)
                 @plants.fetch(id) { raise ArgumentError, "plant not found: #{id}" }

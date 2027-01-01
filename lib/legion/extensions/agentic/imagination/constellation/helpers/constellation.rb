@@ -11,7 +11,7 @@ module Legion
                           :formed_at
               attr_accessor :maturity
 
-              def initialize(name:, pattern_type:, maturity: nil)
+              def initialize(name:, pattern_type:, maturity: nil, **)
                 validate_pattern!(pattern_type)
                 @id           = SecureRandom.uuid
                 @name         = name.to_s
@@ -54,7 +54,9 @@ module Legion
               end
 
               def maturity_label
-                Constants.label_for(Constants::MATURITY_LABELS, @maturity)
+                Legion::Extensions::Agentic::Imagination::Constellation::Helpers::Constants.label_for(
+                  Legion::Extensions::Agentic::Imagination::Constellation::Helpers::Constants::MATURITY_LABELS, @maturity
+                )
               end
 
               def to_h
@@ -72,14 +74,12 @@ module Legion
                 }
               end
 
-              private
-
               def validate_pattern!(val)
-                return if Constants::PATTERN_TYPES.include?(val.to_sym)
+                return if Legion::Extensions::Agentic::Imagination::Constellation::Helpers::Constants::PATTERN_TYPES.include?(val.to_sym)
 
                 raise ArgumentError,
                       "unknown pattern type: #{val.inspect}; " \
-                      "must be one of #{Constants::PATTERN_TYPES.inspect}"
+                      "must be one of #{Legion::Extensions::Agentic::Imagination::Constellation::Helpers::Constants::PATTERN_TYPES.inspect}"
               end
             end
           end

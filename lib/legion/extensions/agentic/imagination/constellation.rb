@@ -2,13 +2,13 @@
 
 require 'securerandom'
 
-require_relative 'constellation/version'
-require_relative 'constellation/helpers/constants'
-require_relative 'constellation/helpers/star'
-require_relative 'constellation/helpers/constellation'
-require_relative 'constellation/helpers/sky_engine'
-require_relative 'constellation/runners/cognitive_constellation'
-require_relative 'constellation/client'
+require 'legion/extensions/agentic/imagination/constellation/version'
+require 'legion/extensions/agentic/imagination/constellation/helpers/constants'
+require 'legion/extensions/agentic/imagination/constellation/helpers/star'
+require 'legion/extensions/agentic/imagination/constellation/helpers/constellation'
+require 'legion/extensions/agentic/imagination/constellation/helpers/sky_engine'
+require 'legion/extensions/agentic/imagination/constellation/runners/cognitive_constellation'
+require 'legion/extensions/agentic/imagination/constellation/client'
 
 module Legion
   module Extensions

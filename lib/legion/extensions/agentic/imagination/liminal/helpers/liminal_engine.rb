@@ -7,35 +7,36 @@ module Legion
         module Liminal
           module Helpers
             class LiminalEngine
-              include Constants
+              include Legion::Extensions::Agentic::Imagination::Liminal::Helpers::Constants
 
               def initialize
                 @crossings = {}
               end
 
-              def begin_crossing(origin:, destination:, domain: :general, ambiguity: DEFAULT_AMBIGUITY)
+              def begin_crossing(origin:, destination:, domain: :general,
+                                 ambiguity: Legion::Extensions::Agentic::Imagination::Liminal::Helpers::Constants::DEFAULT_AMBIGUITY, **)
                 prune_completed
-                crossing = ThresholdCrossing.new(origin: origin, destination: destination,
-                                                 domain: domain, ambiguity: ambiguity)
+                crossing = Legion::Extensions::Agentic::Imagination::Liminal::Helpers::ThresholdCrossing.new(origin: origin, destination: destination,
+                                                                                                             domain: domain, ambiguity: ambiguity)
                 @crossings[crossing.id] = crossing
                 crossing
               end
 
-              def advance_crossing(crossing_id:)
+              def advance_crossing(crossing_id:, **)
                 crossing = @crossings[crossing_id]
                 return nil unless crossing
 
                 crossing.advance!
               end
 
-              def dissolve_crossing(crossing_id:)
+              def dissolve_crossing(crossing_id:, **)
                 crossing = @crossings[crossing_id]
                 return nil unless crossing
 
                 crossing.dissolve!
               end
 
-              def crystallize_crossing(crossing_id:)
+              def crystallize_crossing(crossing_id:, **)
                 crossing = @crossings[crossing_id]
                 return nil unless crossing
 
@@ -48,7 +49,7 @@ module Legion
               def fertile_crossings = @crossings.values.select(&:fertile?)
               def peak_crossings = @crossings.values.select(&:peak_liminality?)
 
-              def crossings_by_domain(domain:)
+              def crossings_by_domain(domain:, **)
                 @crossings.values.select { |c| c.domain == domain.to_sym }
               end
 
@@ -72,7 +73,7 @@ module Legion
                 (liminal_crossings.size.to_f / [@crossings.size, 1].max).clamp(0.0, 1.0).round(10)
               end
 
-              def most_liminal(limit: 5) = @crossings.values.sort_by { |c| -c.ambiguity }.first(limit)
+              def most_liminal(limit: 5, **) = @crossings.values.sort_by { |c| -c.ambiguity }.first(limit)
 
               def liminal_report
                 {
@@ -99,10 +100,8 @@ module Legion
                 }
               end
 
-              private
-
               def prune_completed
-                return if @crossings.size < MAX_TRANSITIONS
+                return if @crossings.size < Legion::Extensions::Agentic::Imagination::Liminal::Helpers::Constants::MAX_TRANSITIONS
 
                 @crossings.reject! { |_, c| c.incorporated? }
               end

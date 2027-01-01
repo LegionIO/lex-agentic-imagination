@@ -1,13 +1,13 @@
 # lex-agentic-imagination
 
-**Parent**: `/Users/miverso2/rubymine/legion/extensions-agentic/CLAUDE.md`
+**Workspace guidance**: `../../AGENTS.md`
 
 ## What Is This Gem?
 
 Domain consolidation gem for imagination, creativity, and offline simulation. Bundles 17 source extensions into one loadable unit under `Legion::Extensions::Agentic::Imagination`.
 
 **Gem**: `lex-agentic-imagination`
-**Version**: 0.1.0
+**Version**: 0.1.39
 **Namespace**: `Legion::Extensions::Agentic::Imagination`
 
 ## Sub-Modules
@@ -34,17 +34,16 @@ Domain consolidation gem for imagination, creativity, and offline simulation. Bu
 
 ## Cross-Domain Dependencies
 
-`Imagination::Dream` requires `lex-memory`, `lex-identity`, `lex-emotion`, and `lex-tick` at runtime. These are declared as development dependencies in the gemspec and resolved from RubyGems.
+Dream uses the optional Memory Trace, Self Identity/Reflection and Language Narrator clients when available. Their actual development gem names are declared in the gemspec. Affect and Tick supply additional integration fixtures. Missing optional clients retain their explicit skipped behavior.
 
 ## Actors
 
-- `Imagination::Dream::Actors::DreamCycle` — runs every 300s, executes `execute_dream_cycle`
-- `Imagination::Prospection::Actors::Decay` — runs every 300s, executes `update_prospection`
+The nine literal timers and their settings are listed in README's Scheduled work table. Their production namespace is `Actor` singular. Dream uses the native tracked runner path; the eight maintenance timers keep their local manual path and no downstream chain.
 
 ## Tick Integration
 
 Dream phases map to `dormant_active` mode tick phases:
-`memory_audit` → `association_walk` → `contradiction_resolution` → `identity_entropy_check` → `agenda_formation` → `consolidation_commit` → `dream_reflection` → `dream_narration`
+`memory_audit` → `association_walk` → `contradiction_resolution` → `identity_entropy_check` → `agenda_formation` → `consolidation_commit` → `knowledge_promotion` → `dream_reflection` → `dream_narration`
 
 ## Mind-Growth Integration
 
@@ -53,7 +52,7 @@ Dream cycle's `phase_agenda_formation` checks for `Legion::Extensions::MindGrowt
 ## Development
 
 ```bash
-bundle install   # includes dev deps: lex-memory, lex-identity, lex-emotion, lex-tick
-bundle exec rspec        # 1885 examples, 0 failures
-bundle exec rubocop      # 0 offenses
+bundle install
+bundle exec rspec --format json --out tmp/rspec_results.json --format progress --out tmp/rspec_progress.txt
+bundle exec rubocop -A
 ```

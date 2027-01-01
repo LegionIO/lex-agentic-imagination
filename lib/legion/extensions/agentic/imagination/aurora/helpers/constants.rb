@@ -74,7 +74,7 @@ module Legion
                 (0.75..1.0)  => :transcendent
               }.freeze
 
-              module_function
+              extend self
 
               def label_for(value, label_map)
                 label_map.each do |range, label|

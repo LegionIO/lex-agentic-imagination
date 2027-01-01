@@ -10,6 +10,16 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Liminal::Runners::Cogni
   end
 
   describe '#begin_crossing' do
+    it 'opens and retains the default engine on a bare runner without sharing another receiver' do
+      first = Object.new.extend(described_class)
+      second = Object.new.extend(described_class)
+      created = first.begin_crossing(origin: :analytical, destination: :creative, trace_context: 'fixture')
+      expect(created).to include(success: true)
+      expect(first.active_crossings[:count]).to eq(1)
+      expect(second.active_crossings[:count]).to eq(0)
+      expect(first.advance_crossing(crossing_id: created.dig(:crossing, :id))).to include(success: true)
+    end
+
     it 'returns success with crossing hash' do
       result = runner.begin_crossing(origin: :analytical, destination: :creative, engine: engine)
       expect(result[:success]).to be true

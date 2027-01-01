@@ -10,7 +10,7 @@ module Legion
               attr_reader :id, :soil_type, :plant_ids, :created_at
               attr_accessor :fertility, :sunlight
 
-              def initialize(soil_type: :loamy, fertility: nil, sunlight: nil)
+              def initialize(soil_type: :loamy, fertility: nil, sunlight: nil, **)
                 validate_soil!(soil_type)
                 @id        = SecureRandom.uuid
                 @soil_type = soil_type.to_sym
@@ -34,11 +34,11 @@ module Legion
                 :uprooted
               end
 
-              def fertilize!(amount: 0.1)
+              def fertilize!(amount: 0.1, **)
                 @fertility = (@fertility + amount.abs).clamp(0.0, 1.0).round(10)
               end
 
-              def deplete!(amount: 0.05)
+              def deplete!(amount: 0.05, **)
                 @fertility = (@fertility - amount.abs).clamp(0.0, 1.0).round(10)
               end
 
@@ -55,7 +55,9 @@ module Legion
               end
 
               def fertility_label
-                Constants.label_for(Constants::FERTILITY_LABELS, @fertility)
+                Legion::Extensions::Agentic::Imagination::Garden::Helpers::Constants.label_for(
+                  Legion::Extensions::Agentic::Imagination::Garden::Helpers::Constants::FERTILITY_LABELS, @fertility
+                )
               end
 
               def to_h
@@ -72,14 +74,12 @@ module Legion
                 }
               end
 
-              private
-
               def validate_soil!(val)
-                return if Constants::SOIL_TYPES.include?(val.to_sym)
+                return if Legion::Extensions::Agentic::Imagination::Garden::Helpers::Constants::SOIL_TYPES.include?(val.to_sym)
 
                 raise ArgumentError,
                       "unknown soil type: #{val.inspect}; " \
-                      "must be one of #{Constants::SOIL_TYPES.inspect}"
+                      "must be one of #{Legion::Extensions::Agentic::Imagination::Garden::Helpers::Constants::SOIL_TYPES.inspect}"
               end
 
               def soil_fertility

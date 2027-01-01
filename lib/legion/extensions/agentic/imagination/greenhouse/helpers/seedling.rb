@@ -9,16 +9,20 @@ module Legion
         module Greenhouse
           module Helpers
             class Seedling
-              include Constants
+              include Legion::Extensions::Agentic::Imagination::Greenhouse::Helpers::Constants
 
-              STAGE_INDEX = Constants::GROWTH_STAGES.each_with_index.to_h.freeze
+              STAGE_INDEX = Legion::Extensions::Agentic::Imagination::Greenhouse::Helpers::Constants::GROWTH_STAGES.each_with_index.to_h.freeze
 
               attr_reader :id, :plant_type, :domain, :content, :growth_stage, :health,
                           :root_depth, :planted_at, :last_tended
 
-              def initialize(plant_type:, domain:, content:, growth_stage: :seed, health: 0.5, root_depth: 0.0)
-                raise ArgumentError, "unknown plant_type: #{plant_type.inspect}" unless Constants::PLANT_TYPES.include?(plant_type)
-                raise ArgumentError, "unknown growth_stage: #{growth_stage.inspect}" unless Constants::GROWTH_STAGES.include?(growth_stage)
+              def initialize(plant_type:, domain:, content:, growth_stage: :seed, health: 0.5, root_depth: 0.0, **)
+                unless Legion::Extensions::Agentic::Imagination::Greenhouse::Helpers::Constants::PLANT_TYPES.include?(plant_type)
+                  raise ArgumentError, "unknown plant_type: #{plant_type.inspect}"
+                end
+                unless Legion::Extensions::Agentic::Imagination::Greenhouse::Helpers::Constants::GROWTH_STAGES.include?(growth_stage)
+                  raise ArgumentError, "unknown growth_stage: #{growth_stage.inspect}"
+                end
 
                 @id           = SecureRandom.uuid
                 @plant_type   = plant_type
@@ -33,9 +37,11 @@ module Legion
 
               def grow!(conditions = {})
                 quality = environment_quality(conditions)
-                return { grew: false, reason: :poor_environment, quality: quality.round(10) } if quality < Constants::MIN_QUALITY_FOR_GROWTH
+                if quality < Legion::Extensions::Agentic::Imagination::Greenhouse::Helpers::Constants::MIN_QUALITY_FOR_GROWTH
+                  return { grew: false, reason: :poor_environment, quality: quality.round(10) }
+                end
 
-                boost = (Constants::GROW_HEALTH_BOOST * quality).round(10)
+                boost = (Legion::Extensions::Agentic::Imagination::Greenhouse::Helpers::Constants::GROW_HEALTH_BOOST * quality).round(10)
                 @health = (@health + boost).clamp(0.0, 1.0)
                 @root_depth = (@root_depth + (boost * 0.5)).clamp(0.0, 1.0)
                 @last_tended = Time.now.utc
@@ -52,7 +58,7 @@ module Legion
               end
 
               def wilt!(stress = 0.5)
-                drain = (Constants::WILT_HEALTH_DRAIN * stress.clamp(0.0, 1.0)).round(10)
+                drain = (Legion::Extensions::Agentic::Imagination::Greenhouse::Helpers::Constants::WILT_HEALTH_DRAIN * stress.clamp(0.0, 1.0)).round(10)
                 @health = (@health - drain).clamp(0.0, 1.0)
                 @last_tended = Time.now.utc
                 { wilted: true, health: @health.round(10), stress: stress.clamp(0.0, 1.0).round(10) }
@@ -93,8 +99,6 @@ module Legion
                 }
               end
 
-              private
-
               def environment_quality(conditions)
                 return 0.5 if conditions.empty?
 
@@ -102,21 +106,24 @@ module Legion
                 humidity_score = score_humidity(conditions.fetch(:humidity, 0.65))
                 light_score = score_light(conditions.fetch(:light_level, 0.75))
 
-                (temp_score * Constants::CONDITION_WEIGHTS[:temperature]) +
-                  (humidity_score * Constants::CONDITION_WEIGHTS[:humidity]) +
-                  (light_score    * Constants::CONDITION_WEIGHTS[:light])
+                (temp_score * Legion::Extensions::Agentic::Imagination::Greenhouse::Helpers::Constants::CONDITION_WEIGHTS[:temperature]) +
+                  (humidity_score * Legion::Extensions::Agentic::Imagination::Greenhouse::Helpers::Constants::CONDITION_WEIGHTS[:humidity]) +
+                  (light_score    * Legion::Extensions::Agentic::Imagination::Greenhouse::Helpers::Constants::CONDITION_WEIGHTS[:light])
               end
 
               def score_temperature(value)
-                score_in_range(value, Constants::IDEAL_TEMPERATURE[0], Constants::IDEAL_TEMPERATURE[1], 0.0, 50.0)
+                score_in_range(value, Legion::Extensions::Agentic::Imagination::Greenhouse::Helpers::Constants::IDEAL_TEMPERATURE[0],
+                               Legion::Extensions::Agentic::Imagination::Greenhouse::Helpers::Constants::IDEAL_TEMPERATURE[1], 0.0, 50.0)
               end
 
               def score_humidity(value)
-                score_in_range(value, Constants::IDEAL_HUMIDITY[0], Constants::IDEAL_HUMIDITY[1], 0.0, 1.0)
+                score_in_range(value, Legion::Extensions::Agentic::Imagination::Greenhouse::Helpers::Constants::IDEAL_HUMIDITY[0],
+                               Legion::Extensions::Agentic::Imagination::Greenhouse::Helpers::Constants::IDEAL_HUMIDITY[1], 0.0, 1.0)
               end
 
               def score_light(value)
-                score_in_range(value, Constants::IDEAL_LIGHT[0], Constants::IDEAL_LIGHT[1], 0.0, 1.0)
+                score_in_range(value, Legion::Extensions::Agentic::Imagination::Greenhouse::Helpers::Constants::IDEAL_LIGHT[0],
+                               Legion::Extensions::Agentic::Imagination::Greenhouse::Helpers::Constants::IDEAL_LIGHT[1], 0.0, 1.0)
               end
 
               def score_in_range(value, ideal_min, ideal_max, abs_min, abs_max)
@@ -136,10 +143,10 @@ module Legion
 
               def maybe_advance_stage!
                 return false if @growth_stage == :bloom
-                return false if @health < Constants::STAGE_ADVANCE_THRESHOLD
+                return false if @health < Legion::Extensions::Agentic::Imagination::Greenhouse::Helpers::Constants::STAGE_ADVANCE_THRESHOLD
 
-                current_index = STAGE_INDEX[@growth_stage]
-                next_stage    = Constants::GROWTH_STAGES[current_index + 1]
+                current_index = Legion::Extensions::Agentic::Imagination::Greenhouse::Helpers::Seedling::STAGE_INDEX[@growth_stage]
+                next_stage    = Legion::Extensions::Agentic::Imagination::Greenhouse::Helpers::Constants::GROWTH_STAGES[current_index + 1]
                 return false unless next_stage
                 return false if next_stage == :bloom # bloom! is explicit
 

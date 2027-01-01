@@ -5,7 +5,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Genesis::Helpers::Genes
 
   let(:consts) { Legion::Extensions::Agentic::Imagination::Genesis::Helpers::Constants }
 
-  def plant_viable(eng, domain: :abstract, novelty: 0.8)
+  def plant_viable(eng, domain: :abstract, novelty: 0.8, **)
     eng.plant(raw_material: %w[alpha beta gamma], domain: domain,
               germination_potential: 0.9, novelty_score: novelty, viability: 0.6)
   end
