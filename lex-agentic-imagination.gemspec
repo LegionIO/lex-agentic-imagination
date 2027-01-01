@@ -36,7 +36,7 @@ Gem::Specification.new do |spec|
 
   spec.add_development_dependency 'lex-agentic-affect'
   spec.add_development_dependency 'lex-agentic-language', '>= 0.1.42'
-  spec.add_development_dependency 'lex-agentic-memory', '>= 0.2.5'
+  spec.add_development_dependency 'lex-agentic-memory', '>= 0.2.27'
   spec.add_development_dependency 'lex-agentic-self'
   spec.add_development_dependency 'lex-tick'
   spec.add_development_dependency 'rspec', '~> 3.13'

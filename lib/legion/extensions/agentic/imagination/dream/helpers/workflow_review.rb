@@ -69,7 +69,8 @@ module Legion
                            walk_results: Array(data[:walk_results]), entropy: data[:entropy] || {} }
                 if Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnhancer.available?
                   config = Legion::Extensions::Agentic::Imagination.settings[:dream]
-                  context = data.slice(:evidence, :compactions, :partner_context, :previous_narrations, :previous_checks, :verified_outcomes)
+                  context = data.slice(:evidence, :source_occurrences, :compactions, :partner_context, :previous_narrations, :previous_checks,
+                                       :verified_outcomes)
                   context[:include_journal] = config[:journal_enabled] && config[:combine_agenda_and_journal] && !data[:journal_scope].nil?
                   context[:agenda_snapshot] = retained
                   items = Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnhancer.synthesize_agenda(
@@ -78,7 +79,8 @@ module Legion
                   return [items, true] if items
                 end
 
-                [Legion::Extensions::Agentic::Imagination::Dream::Helpers::Agenda.build_from_phases(**inputs), false]
+                [Legion::Extensions::Agentic::Imagination::Dream::Helpers::Agenda.build_from_phases(**inputs, source_occurrences: data[:source_occurrences]),
+                 false]
               end
 
               def review_growth!(limit:, data:, technical: false, queued: [], **)

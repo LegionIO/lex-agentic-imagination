@@ -109,6 +109,13 @@ module Legion
                 )
 
                 results.each do |wr|
+                  live = Legion::Extensions::Agentic::Imagination::Dream::Helpers::AssociationWalker.public_path(store: store, path: wr[:path])
+                  sources = Array(live).filter_map { |trace| Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.source_occurrence(trace: trace) }
+                  sources = [] unless sources.size == wr[:path].size
+                  wr[:source_occurrences] = sources
+                  wr.merge!(Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.source_lineage(
+                              occurrences: sources, paths: sources.any? ? [wr[:path].dup] : []
+                            ))
                   dreams.record_walk_result(
                     source_id: start_trace[:trace_id], path: wr[:path], novelty_score: wr[:novelty_score]
                   )
@@ -133,6 +140,12 @@ module Legion
                 resolutions = []
                 detected.each do |contradiction|
                   ids = contradiction[:trace_ids]
+                  originals = ids.map { |id| store.trace(trace_id: id) }
+                  sources = if originals.all? { |trace| Legion::Extensions::Agentic::Imagination::Dream::Helpers::AssociationWalker.public_trace?(store: store, trace: trace) }
+                              originals.filter_map { |trace| Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.source_occurrence(trace: trace) }
+                            else
+                              []
+                            end
                   if use_llm
                     verdict = contradiction_verdict(trace_ids: ids, store: store, strategy: strategy)
                     # A late reply must not change trust or start another request during shutdown.
@@ -142,6 +155,13 @@ module Legion
                   result = Legion::Extensions::Agentic::Imagination::Dream::Helpers::ContradictionDetector.resolve(
                     trace_ids: ids, store: store, strategy: strategy, verdict: verdict
                   )
+                  current = ids.map { |id| store.trace(trace_id: id) }
+                  unless current.all? do |trace|
+                    Legion::Extensions::Agentic::Imagination::Dream::Helpers::AssociationWalker.public_trace?(store: store, trace: trace)
+                  end &&
+                         Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.current_sources?(occurrences: sources, traces: current)
+                    sources = []
+                  end
 
                   dreams.record_contradiction(
                     trace_ids:  contradiction[:trace_ids],
@@ -151,10 +171,9 @@ module Legion
                   data[:signatures] << contradiction[:signature] if data[:signatures]
                   data[:source_ids] |= ids if data[:source_ids]
                   resolutions << result.merge(
-                    domain:    contradiction[:domain],
-                    valence_a: contradiction[:valence_a],
-                    valence_b: contradiction[:valence_b]
-                  )
+                    domain: contradiction[:domain], valence_a: contradiction[:valence_a], valence_b: contradiction[:valence_b],
+                    trace_ids: ids.dup, source_occurrences: sources, interpretation: true
+                  ).merge(Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.source_lineage(occurrences: sources))
                 end
 
                 data[:contradictions] = resolutions
@@ -285,7 +304,7 @@ module Legion
               def phase_knowledge_promotion(store: memory&.store, data: phase_data, **)
                 return { status: :skipped, reason: :apollo_unavailable } unless defined?(Legion::Extensions::Apollo::Runners::Knowledge)
 
-                promoted = promote_novel_associations(store: store, data: data) + promote_resolved_contradictions(data: data)
+                promoted = promote_novel_associations(store: store, data: data) + promote_resolved_contradictions(store: store, data: data)
                 log.debug { "[dream] knowledge_promotion: promoted=#{promoted}" }
                 { promoted: promoted }
               end

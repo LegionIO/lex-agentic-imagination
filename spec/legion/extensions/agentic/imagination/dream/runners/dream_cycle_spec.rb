@@ -197,6 +197,17 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Runners::DreamCy
         end
       end
 
+      it 'cold reads derived agenda origin and original roots through the native Memory store' do
+        basis = [%w[observation original revision-1]]
+        client.dream_store.add_agenda_item(type: :curious, content: { description: 'Check the observation', interpretation: true,
+                                                                  source_trace_ids: ['original'], source_paths: [], basis: basis }, weight: 0.6)
+        expect(client.phase_consolidation_commit).to include(traces_written: 1)
+        restored = Legion::Extensions::Agentic::Memory::Trace::Helpers::Store.new.all_traces.first
+        expect(restored[:origin]).to eq(:derived_summary)
+        expect(restored[:content_payload]).to include(basis: basis, source_trace_ids: ['original'], interpretation: true)
+        expect(restored[:content_payload]).not_to have_key(:source_key)
+      end
+
       def interrupt_hosted_flush
         allow(described_class).to receive(:memory).and_return(memory_client)
         allow(Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnhancer).to receive(:available?).and_return(false)
@@ -647,6 +658,31 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Runners::DreamCy
   end
 
   describe '#phase_knowledge_promotion' do
+    it 'publishes the existing live association once and refuses its changed original revision' do
+      knowledge = Module.new
+      stub_const('Legion::Extensions::Apollo::Runners::Knowledge', knowledge)
+      traces = %w[first second].map do |text|
+        trace_helper.new_trace(type: :episodic, content_payload: { text: text, basis: [['observation', text, 'revision-1']] })
+      end
+      traces.first[:associated_traces] << traces.last[:trace_id]
+      traces.each { |trace| memory_store.write_trace(trace: trace) }
+      ids = traces.map { |trace| trace[:trace_id] }
+      sources = traces.map do |trace|
+        { field: :observations, text: "text: #{trace.dig(:content_payload, :text)}", trace_ids: [trace[:trace_id]], basis: trace.dig(:content_payload, :basis) }
+      end
+      expect(knowledge).to receive(:handle_ingest).once.with(hash_including(
+                                                               content_type: :association,
+                                                               context:      hash_including(interpretation: true, source_trace_ids: ids, source_paths: [ids],
+                                                                                            basis: sources.flat_map { |row|
+                                                                                              row[:basis]
+                                                                                            })
+                                                             )).and_return(success: true, entry_id: 3)
+      data = { walk_results: [{ path: ids, novelty_score: 0.95, source_occurrences: sources }] }
+      expect(client.phase_knowledge_promotion(data: data)).to eq(promoted: 1)
+      memory_store.write_trace(trace: traces.first.merge(content_payload: { text: 'first', basis: [%w[observation first revision-2]] }))
+      expect(client.phase_knowledge_promotion(data: data)).to eq(promoted: 0)
+    end
+
     it 'does not publish a truncated or newly restricted association' do
       knowledge = Module.new
       stub_const('Legion::Extensions::Apollo::Runners::Knowledge', knowledge)
@@ -658,7 +694,8 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Runners::DreamCy
       middle[:associated_traces] << target[:trace_id]
       [start, middle, target].each { |trace| memory_store.write_trace(trace: trace) }
       path = [start, middle, target].map { |trace| trace[:trace_id] }
-      data = { walk_results: [{ path: path, novelty_score: 0.95 }] }
+      sources = [start, middle, target].map { |trace| Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.source_occurrence(trace: trace) }
+      data = { walk_results: [{ path: path, novelty_score: 0.95, source_occurrences: sources }] }
 
       memory_store.write_trace(trace: middle.merge(associated_traces: []))
       expect(client.phase_knowledge_promotion(data: data)).to eq(promoted: 0)
@@ -672,11 +709,31 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Runners::DreamCy
       knowledge = Module.new
       stub_const('Legion::Extensions::Apollo::Runners::Knowledge', knowledge)
       allow(knowledge).to receive(:handle_ingest).and_return(
-        { success: false, error: 'apollo_data_not_available' }, { success: true, entry_id: 3 }
+        { success: false, error: 'apollo_data_not_available' }, { success: true }, { success: true, entry_id: 3 }
       )
-      data = { contradictions: [{ resolution: :resolved, reasoning: 'one' }, { resolution: :resolved, reasoning: 'two' }] }
+      traces = %w[first second].map do |text|
+        trace_helper.new_trace(type: :trust, content_payload: { text: text, basis: [['observation', text, 'revision-1']] })
+      end
+      traces.each { |trace| memory_store.write_trace(trace: trace) }
+      sources = traces.map do |trace|
+        { field: :observations, text: "text: #{trace.dig(:content_payload, :text)}", trace_ids: [trace[:trace_id]], basis: trace.dig(:content_payload, :basis) }
+      end
+      data = { contradictions: %w[one two three].map do |reasoning|
+        { resolution: :resolved, reasoning: reasoning, trace_ids: traces.map { |trace| trace[:trace_id] }, source_occurrences: sources }
+      end }
       expect(client.phase_knowledge_promotion(data: data)).to eq(promoted: 1)
-      expect(knowledge).to have_received(:handle_ingest).twice
+      expect(knowledge).to have_received(:handle_ingest).with(hash_including(content_type: :concept,
+                                                                             content:      a_string_starting_with('Contradiction interpretation:'),
+                                                                             context:      hash_including(interpretation: true, basis: sources.flat_map { |row|
+                                                                               row[:basis]
+                                                                             }))).exactly(3).times
+      memory_store.write_trace(trace: traces.first.merge(content_payload: { text: 'changed', basis: [%w[observation first revision-2]] }))
+      expect(client.phase_knowledge_promotion(data: data)).to eq(promoted: 0)
+      memory_store.write_trace(trace: traces.first.merge(content_payload: traces.first[:content_payload].merge(owner_id: 'reader')))
+      expect(client.phase_knowledge_promotion(data: data)).to eq(promoted: 0)
+      memory_store.write_trace(trace: traces.first)
+      memory_store.delete_trace(trace_id: traces.last[:trace_id])
+      expect(client.phase_knowledge_promotion(data: data)).to eq(promoted: 0)
     end
   end
 end

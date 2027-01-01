@@ -5,7 +5,7 @@ Domain consolidation gem for imagination, creativity, and offline simulation. Bu
 ## Overview
 
 **Gem**: `lex-agentic-imagination`
-**Version**: 0.1.37
+**Version**: 0.1.38
 **Namespace**: `Legion::Extensions::Agentic::Imagination`
 
 Imagination disables remote invocation and MCP tool discovery at the extension
@@ -377,6 +377,22 @@ without a batch retain the unresolved-trace lookup. Memory applies its configure
 `trace_query.min_strength` to linked traces. The novelty threshold still
 determines which paths receive reinforcement. Before promotion to Apollo,
 the runner checks that each link and its endpoints are still public and present.
+
+Public observations retain their original source occurrences locally even when
+equal wording occupies one prompt row. Agenda requests add temporary citation
+labels to the existing public observations and conflict projection; original
+roots and association paths stay out of the model input. A stored proposal is a
+`derived_summary` interpretation, never another direct observation. Unknown or
+forged citations retain only an unsupported idea. More than six roots stay
+unknown rather than appearing as truncated complete support. A local path is
+attached only when every original node is represented by the cited admitted
+observations; this does not mean the model saw or selected a graph.
+
+Apollo promotion rereads the original public path or pair and refuses changed,
+missing or newly restricted sources. Generated contradiction reasoning uses
+the supported `concept` type with explicit interpretation context. Memory
+0.2.27 or its preserving successor must be loaded before enabling these derived
+agenda writes. Retain that reader when restoring an older Imagination writer.
 
 With a verified host identity, agent and infra modes can read each other's
 recent narrations for the same owner, machine and Memory partition. This

@@ -2,6 +2,22 @@
 
 RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Agenda do
   describe '.build_from_phases' do
+    it 'keeps original source metadata on proposals without making entropy an observation' do
+      basis = [%w[observation original revision-1]]
+      source = { field: :observations, text: 'Observation', trace_ids: ['a'], basis: basis }
+      other = { field: :observations, text: 'Other observation', trace_ids: ['b'], basis: [%w[observation other revision-1]] }
+      items = described_class.build_from_phases(
+        unresolved_traces: [{ trace_id: 'a', content_payload: 'Observation', emotional_intensity: 0.7 }],
+        source_occurrences: [source], walk_results: [{ path: %w[a b], novelty_score: 0.8, source_occurrences: [source, other] }],
+        contradictions: [{ resolution: :unresolvable, trace_ids: %w[a b], domain: 'work', source_occurrences: [source, other] }],
+        entropy: { classification: :high_entropy, trend: :rising, entropy: 0.8 }
+      )
+      expect(items.map { |item| item.dig(:content, :interpretation) }).to all(be(true))
+      expect(items.first[:content]).to include(trace_id: 'a', source_trace_ids: ['a'], basis: basis)
+      expect(items.find { |item| item[:type] == :curious }[:content]).to include(path: %w[a b], source_paths: [%w[a b]])
+      expect(items.last[:content]).not_to have_key(:basis)
+    end
+
     it 'creates agenda items from phase outputs' do
       phase_outputs = {
         unresolved_traces: [{ trace_id: 'a', emotional_intensity: 0.7 }],
@@ -125,6 +141,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Agenda 
       traces = described_class.to_semantic_traces(agenda_items: items)
       expect(traces.size).to eq(2)
       expect(traces.first[:trace_type]).to eq(:semantic)
+      expect(traces.first[:origin]).to eq(:derived_summary)
       expect(traces.first[:emotional_intensity]).to eq(0.8)
       expect(traces.first[:domain_tags]).to include('dream:curious')
       expect(traces.first[:content_payload][:dream_agenda]).to eq(:curious)

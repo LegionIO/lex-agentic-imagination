@@ -151,7 +151,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Client, :isolate
     observe(text: second)
     expect(client.execute_dream_cycle).to include(success: true)
     expect(requests.map { |r| r[:operation] }).to eq(%i[synthesize_agenda synthesize_agenda])
-    expect(requests.last[:input]).to include(evidence: [{ kind: 'episodic', evidence: second }],
+    expect(requests.last[:input]).to include(evidence: [{ kind: 'episodic', evidence: second, source_key: 's1' }],
                                              previous_checks: [check], previous_narrations: [reflection])
   end
 
@@ -170,7 +170,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Client, :isolate
 
       ids << observe(text: first)
       expect(client.execute_dream_cycle).to include(status: :completed)
-      expect(requests.last.dig(:input, :evidence)).to eq([{ kind: 'episodic', evidence: first }])
+      expect(requests.last.dig(:input, :evidence)).to eq([{ kind: 'episodic', evidence: first, source_key: 's1' }])
       expect(client.execute_dream_cycle).to include(status: :disabled)
       expect(requests.size).to eq(4)
     end
@@ -206,7 +206,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Client, :isolate
       ids << observe(text: second)
       expect(client.execute_dream_cycle).to include(status: :completed)
       expect(requests.size).to eq(2)
-      expect(requests.last.dig(:input, :evidence)).to eq([{ kind: 'episodic', evidence: second }])
+      expect(requests.last.dig(:input, :evidence)).to eq([{ kind: 'episodic', evidence: second, source_key: 's1' }])
     end
   end
 
@@ -325,7 +325,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Client, :isolate
     observe(text: second)
     reply(joint)
     expect(client.execute_dream_cycle).to include(success: true)
-    expect(requests.first[:input][:evidence]).to eq([{ kind: 'episodic', evidence: second }])
+    expect(requests.first[:input][:evidence]).to eq([{ kind: 'episodic', evidence: second, source_key: 's1' }])
     expect(requests.first[:message]).not_to include('obsolete')
     expect(journal.pending(scope: key, cursor: nil, limit: 2).map(&:last)).to eq([reflection])
     expect(File.binread(old)).to eq(initial_bytes)
@@ -645,14 +645,16 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Client, :isolate
         reply(agenda, reflection)
         report = finding[:content].merge(evidence: finding[:content][:evidence].except(:evidence_ids))
         expected = { evidence: [{ kind: :episodic, evidence: first }], proposed_checks: [{ type: :architectural_gap, proposal: report }] }
-        exact = Legion::JSON.dump(expected).bytesize
+        cited = expected.merge(evidence: [{ kind: :episodic, evidence: first, source_key: 's1' }])
+        exact = Legion::JSON.dump(cited).bytesize
         review_policy(bytes: exact, combine_agenda_and_journal: false) do
           expect(client.execute_dream_cycle[:status]).to eq(:completed)
         end
         expect(requests.map { |row| row[:operation] }).to eq(%i[synthesize_agenda narrate_journal])
         requests.each do |row|
-          expect(row[:input]).to eq(Legion::JSON.load(Legion::JSON.dump(expected)))
-          expect(row[:message].lines.last.strip.bytesize).to eq(exact)
+          projection = row[:operation] == :synthesize_agenda ? cited : expected
+          expect(row[:input]).to eq(Legion::JSON.load(Legion::JSON.dump(projection)))
+          expect(row[:message].lines.last.strip.bytesize).to eq(Legion::JSON.dump(projection).bytesize)
         end
       end
 

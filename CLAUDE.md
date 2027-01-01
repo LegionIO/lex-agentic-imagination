@@ -7,7 +7,7 @@
 Domain consolidation gem for imagination, creativity, and offline simulation. Bundles 17 source extensions into one loadable unit under `Legion::Extensions::Agentic::Imagination`.
 
 **Gem**: `lex-agentic-imagination`
-**Version**: 0.1.37
+**Version**: 0.1.38
 **Namespace**: `Legion::Extensions::Agentic::Imagination`
 
 ## Sub-Modules

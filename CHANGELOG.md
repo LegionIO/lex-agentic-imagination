@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## [0.1.38] - 2026-12-31
+
+### Fixed
+- Preserve individual public source occurrences before evidence text deduplication, including original revisions and flush receipts. Resolve agenda citations only against the exact bounded request, without sending roots or association paths to the model.
+- Store dream proposals as derived interpretations and retain only complete locally matched paths. Revalidate original public sources before Apollo promotion; generated contradiction reasoning is a concept interpretation rather than a fact.
+- Qualify the native Memory reader and derived-origin persistence against published Memory 0.2.27 while retaining the other approved consumer inputs and explicit publication/deployment limits.
+
 ## [0.1.37] - 2026-12-31
 
 ### Fixed

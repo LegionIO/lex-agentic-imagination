@@ -91,7 +91,8 @@ module Legion
 
                 inputs = { unresolved_traces: unresolved_traces, contradictions: contradictions, walk_results: walk_results, entropy: entropy }
                 combine = block_given? && context[:include_journal] == true
-                prompt = build_agenda_prompt(inputs: inputs.merge(context), limit: limit, include_journal: combine)
+                source_table = {}
+                prompt = build_agenda_prompt(inputs: inputs.merge(context), limit: limit, include_journal: combine, source_table: source_table)
                 options = request_options(operation: :synthesize_agenda)
                 started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC, :millisecond)
                 log.debug do
@@ -107,7 +108,9 @@ module Legion
                 return :deferred unless text
 
                 agenda, _, reflection = text.partition(/^[ \t]*REFLECTION:[ \t]*/i) if combine
-                items = parse_agenda_response(agenda || text, limit: limit)
+                items = parse_agenda_response(agenda || text, limit: limit, source_table: source_table) do |item, cited|
+                  attach_source_paths(items: [item], walks: walk_results, source_table: cited)
+                end
                 yield reflection.strip if items && reflection&.match?(/\p{L}/) && !reflection.match?(/^[ \t]*(?:ITEM|REFLECTION):/i)
                 log.debug { "action=synthesize_agenda items=#{Array(items).size} mechanical_fallback=#{items.nil?}" }
                 items
@@ -139,9 +142,12 @@ module Legion
                 prior = queued.select { |row| row[:type] == :architectural_gap && row.dig(:content, :evidence) }
                 records = prior + items.sort_by { |row| -row.fetch(:weight) }
                 preview = data.merge(agenda_snapshot: records, verified_outcomes: recoveries.map { |row| row.fetch(:description) })
-                groups = current_evidence(data: preview)
+                sources = {}.compare_by_identity
+                groups = current_evidence(data: preview, source_table: sources)
                 capacities = { proposed_checks: prior.size + limit, verified_outcomes: limit }
-                packed = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.pack(groups: groups, budget: budget, capacities: capacities) || {}
+                packed = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.pack(
+                  groups: groups, budget: budget, capacities: capacities, sources: sources, source_table: {}
+                ) || {}
                 approved = admitted_rows(rows: records, offered: groups[:proposed_checks], retained: packed[:proposed_checks], skip: prior.size)
                 closed = admitted_rows(rows: recoveries, offered: groups[:verified_outcomes], retained: packed[:verified_outcomes])
                 [approved, closed]
@@ -369,7 +375,7 @@ module Legion
                 end
               end
 
-              def build_agenda_prompt(inputs:, limit:, include_journal:, **)
+              def build_agenda_prompt(inputs:, limit:, include_journal:, source_table: nil, **)
                 journal = if include_journal
                             <<~PROMPT
                               After the final ITEM line, begin a separate paragraph with REFLECTION:
@@ -384,14 +390,15 @@ module Legion
                   When new work bears on a previous check, state which observation supports or challenges it and propose the next test.
                   If evidence has not changed, name a specific missing observation. Do not invent a completed action.
                   Write one line per suggestion. Types are unresolved, surfacing, curious or corrective.
-                  ITEM: <type> | <weight 0.0-1.0> | <one-line description>
+                  ITEM: <type> | <weight 0.0-1.0> | <one-line description> | SOURCES: s1,s2
+                  Cite only supplied source_key values. A suggestion without sources remains an unsupported interpretation.
                   #{journal}
 
-                  #{prompt_data(data: inputs)}
+                  #{prompt_data(data: inputs, source_table: source_table)}
                 PROMPT
               end
 
-              def parse_agenda_response(text, limit:, **)
+              def parse_agenda_response(text, limit:, source_table: {}, **)
                 items = []
                 text.each_line do |line|
                   # Some providers omit ITEM and the first delimiter.
@@ -399,6 +406,7 @@ module Legion
                   next unless match
 
                   prefix, type, weight, content = match.captures
+                  content, citations = content.split(/\s*\|\s*SOURCES:\s*/i, 2)
                   allowed = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Constants::LLM_AGENDA_ITEM_TYPES
                   type_sym = allowed.find { |candidate| candidate.to_s.casecmp?(type) }
                   next unless type_sym || prefix
@@ -410,14 +418,60 @@ module Legion
                   end
 
                   type_sym ||= :unresolved
-                  items << {
+                  sources = agenda_citations(citations: citations, source_table: source_table)
+                  item = {
                     type:    type_sym,
                     weight:  weight.to_f.clamp(0.0, 1.0),
-                    content: { description: description, source: :llm }
+                    content: { description: description, source: :llm, interpretation: true }
+                               .merge(resolve_agenda_sources(sources: sources))
                   }
+                  yield item, sources if block_given?
+                  items << item
                   break if items.size == limit
                 end
                 items.empty? ? nil : items
+              end
+
+              def agenda_citations(citations:, source_table:, **)
+                return {} unless citations&.strip&.match?(/\As[1-9]\d*(?:\s*,\s*s[1-9]\d*)*\z/)
+
+                labels = citations.strip.split(/\s*,\s*/).uniq
+                return {} unless labels.all? { |label| source_table.key?(label) }
+
+                source_table.slice(*source_table.keys.intersection(labels))
+              end
+
+              def resolve_agenda_sources(sources:, **)
+                occurrences = sources.values.flat_map { |source| source.fetch(:occurrences) }
+                Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.source_lineage(occurrences: occurrences)
+              end
+
+              # This joins local provenance only. The model neither sees the
+              # graph nor supplies any new path, trace ID or original root.
+              def attach_source_paths(items:, walks:, source_table:, **)
+                observations = source_table.values.filter_map { |source| source[:occurrences] if source[:field] == :observations }.flatten(1).uniq
+                Array(items).each do |item|
+                  content = item.fetch(:content)
+                  next unless content[:basis]
+
+                  cited = observations.select { |row| (row[:trace_ids] - content[:source_trace_ids]).empty? }
+                  content[:source_paths] = Array(walks).filter_map do |walk|
+                    walk[:path].dup if covered_source_path?(walk: walk, cited: cited)
+                  end.uniq
+                end
+              end
+
+              def covered_source_path?(walk:, cited:, **)
+                path = walk[:path]
+                sources = Array(walk[:source_occurrences])
+                return false unless path.is_a?(Array) && path.size >= 2 && path.uniq.size == path.size
+                return false unless sources.flat_map { |row| row[:trace_ids] } == path
+
+                path.all? do |id|
+                  original = sources.select { |row| row[:trace_ids] == [id] }
+                  admitted = cited.select { |row| row[:trace_ids] == [id] }
+                  original.size == 1 && admitted.size == 1 && original == admitted
+                end
               end
 
               def build_journal_prompt(_results, phase_data)
@@ -446,11 +500,19 @@ module Legion
                 PROMPT
               end
 
-              def current_evidence(data:, **)
+              def current_evidence(data:, source_table: nil, **)
                 return { workflow_reviews: data.fetch(:workflow_reviews) } if data[:workflow_reviews]
 
+                source_table&.compare_by_identity
                 observations = Array(data.fetch(:evidence, data[:unresolved_traces])).filter_map do |trace|
-                  Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.observation(trace: trace)
+                  projection = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.observation(trace: trace)
+                  next unless projection
+
+                  if source_table
+                    sources = observation_sources(data: data, trace: trace, text: projection.fetch(:evidence))
+                    source_table[projection] = source_descriptor(occurrences: sources)
+                  end
+                  projection
                 end
                 proposals = Array(data[:agenda_snapshot]).map do |row|
                   proposal = row[:content].slice(:description, :gap_name, :question, :topic)
@@ -471,16 +533,25 @@ module Legion
                 }
               end
 
-              def prompt_data(data:, **)
+              def prompt_data(data:, source_table: nil, **)
                 policy = Legion::Extensions::Agentic::Imagination.settings[:dream][:context]
-                conflicts = Array(data[:contradictions]).map { |c| c.slice(:domain, :resolution, :reasoning) }
-                groups = current_evidence(data: data).merge(
+                candidates = {}.compare_by_identity if source_table
+                source_table&.clear
+                groups = current_evidence(data: data, source_table: candidates)
+                conflicts = Array(data[:contradictions]).map do |row|
+                  projection = row.slice(:domain, :resolution, :reasoning)
+                  candidates[projection] = source_descriptor(occurrences: Array(row[:source_occurrences]), field: :conflicts) if candidates
+                  projection
+                end
+                groups = groups.merge(
                   previous_narrations: Array(data[:previous_narrations]),
                   previous_checks:     Array(data[:previous_checks]),
                   previous_summaries:  Array(data[:compactions]),
                   conflicts:           conflicts
                 )
-                packed = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.pack(groups: groups, budget: policy[:prompt_bytes])
+                packed = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.pack(
+                  groups: groups, budget: policy[:prompt_bytes], sources: candidates || {}, source_table: source_table
+                )
                 raise ArgumentError, 'dream.context.prompt_bytes cannot fit the request' unless packed
                 unless Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.measurements_fit?(groups: groups, packed: packed)
                   raise ArgumentError, 'dream.context.prompt_bytes cannot fit the selected technical records'
@@ -493,6 +564,18 @@ module Legion
                     "data_bytes=#{payload.bytesize} budget_bytes=#{policy[:prompt_bytes]}"
                 end
                 payload
+              end
+
+              def observation_sources(data:, trace:, text:, **)
+                rows = Array(data[:source_occurrences]).select { |row| row[:field] == :observations && row[:text] == text }
+                return rows if rows.any? { |row| row[:trace_ids].include?(trace[:trace_id]) }
+
+                [Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.source_occurrence(trace: trace)].compact
+              end
+
+              def source_descriptor(occurrences:, field: :observations, **)
+                lineage = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidence.source_lineage(occurrences: occurrences)
+                { field: field, trace_ids: lineage[:source_trace_ids], basis: lineage.fetch(:basis, []), occurrences: occurrences }
               end
             end
           end

@@ -7,6 +7,90 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnha
 
   let(:client) { Legion::Extensions::Agentic::Imagination::Dream::Client.new }
 
+  describe 'source citations' do
+    let(:roots) { [%w[observation original-a revision-1], %w[observation original-b revision-1]] }
+    let(:observations) do
+      [{ trace_id: 'a', trace_type: :episodic, content_payload: 'First observation' },
+       { trace_id: 'b', trace_type: :episodic, content_payload: 'Second observation' }]
+    end
+    let(:occurrences) do
+      observations.each_with_index.map do |trace, index|
+        { field: :observations, text: trace[:content_payload], trace_ids: [trace[:trace_id]], basis: [roots[index]] }
+      end
+    end
+
+    it 'keeps original roots local and attaches only a fully cited existing path' do
+      walk = { path: %w[a b], novelty_score: 0.9, source_occurrences: occurrences }
+      omitted = walk.merge(path: %w[a missing b])
+      stale = walk.merge(source_occurrences: [occurrences.first.merge(basis: [%w[observation original-a revision-2]]), occurrences.last])
+      expect(llm).to receive(:chat).once do |message:, **|
+        payload = Legion::JSON.load(message.lines.last)
+        expect(payload[:evidence]).to eq([{ kind: 'episodic', evidence: 'First observation', source_key: 's1' },
+                                          { kind: 'episodic', evidence: 'Second observation', source_key: 's2' }])
+        expect(payload).not_to have_key(:walk_results)
+        expect(Legion::JSON.dump(payload)).not_to include('original-a', 'trace_ids', 'basis', 'path')
+        dream_response(content: "ITEM: curious | 0.8 | Compare observations | SOURCES: s2,s1,s1\n" \
+                                "ITEM: unresolved | 0.4 | Recheck the first | SOURCES: s1\n" \
+                                'ITEM: surfacing | 0.5 | Examine the conflict | SOURCES: s3')
+      end
+      conflict = { domain: 'work', resolution: :unresolvable, reasoning: 'The observations differ', source_occurrences: occurrences }
+      items = described_class.synthesize_agenda(unresolved_traces: [], contradictions: [conflict], walk_results: [walk, omitted, stale], entropy: {},
+                                                context: { evidence: observations, source_occurrences: occurrences })
+      expect(items.first[:content]).to include(description: 'Compare observations', interpretation: true, source: :llm,
+                                               source_trace_ids: %w[a b], basis: roots, source_paths: [%w[a b]])
+      expect(items[1][:content]).to include(source_trace_ids: ['a'], basis: [roots.first], source_paths: [])
+      expect(items.last[:content]).to include(source_trace_ids: %w[a b], basis: roots, source_paths: [])
+    end
+
+    it 'withholds forged or malformed citations and keeps legacy ideas unsupported' do
+      sources = { 's1' => { trace_ids: ['a'], basis: [roots.first], occurrences: occurrences.first(1) } }
+      text = <<~ITEMS
+        ITEM: curious | 0.6 | Legacy idea
+        ITEM: curious | 0.6 | Unknown | SOURCES: s9
+        ITEM: curious | 0.6 | Mixed | SOURCES: s1,s9
+        ITEM: curious | 0.6 | Malformed | SOURCES: s1,,s1
+        ITEM: curious | 0.6 | Duplicate | SOURCES: s1,s1
+      ITEMS
+      items = described_class.parse_agenda_response(text, limit: 10, source_table: sources)
+      items.first(4).each do |item|
+        expect(item[:content]).to include(interpretation: true, source_trace_ids: [], source_paths: [])
+        expect(item[:content]).not_to have_key(:basis)
+        expect(item.dig(:content, :description)).not_to include('SOURCES:')
+      end
+      expect(items.last[:content]).to include(source_trace_ids: ['a'], basis: [roots.first])
+    end
+
+    it 'does not truncate seven roots into complete support' do
+      sources = 7.times.to_h do |index|
+        basis = [['observation', "original-#{index}", 'revision-1']]
+        occurrence = { field: :observations, text: "Observation #{index}", trace_ids: [index.to_s], basis: basis }
+        ["s#{index + 1}", { trace_ids: [index.to_s], basis: basis, occurrences: [occurrence] }]
+      end
+      item = described_class.parse_agenda_response("ITEM: curious | 0.6 | Compare | SOURCES: #{sources.keys.join(',')}",
+                                                   limit: 1, source_table: sources).first
+      expect(item[:content]).not_to have_key(:basis)
+      expect(item.dig(:content, :source_paths)).to eq([])
+      stored = Legion::Extensions::Agentic::Imagination::Dream::Helpers::Agenda.to_semantic_traces(agenda_items: [item]).first
+      expect(stored[:origin]).to eq(:derived_summary)
+      expect(stored[:content_payload]).not_to have_key(:basis)
+    end
+
+    it 'assigns labels only to whole admitted rows within the encoded projection budget' do
+      expected = { evidence: [{ kind: :episodic, evidence: 'Small observation', source_key: 's1' }] }
+      rows = [{ trace_id: 'omitted', trace_type: :episodic, content_payload: 'oversized ' * 1000 },
+              { trace_id: 'admitted', trace_type: :episodic, content_payload: 'Small observation' }]
+      table = {}
+      budget = Legion::JSON.dump(expected).bytesize
+      Legion::Settings.with_overlay(extensions: { agentic: { imagination: { dream: { context: { prompt_bytes: budget } } } } }) do
+        payload = described_class.prompt_data(data: { evidence: rows }, source_table: table)
+        expect(payload.bytesize).to be <= budget
+        expect(Legion::JSON.load(payload)).to eq(Legion::JSON.load(Legion::JSON.dump(expected)))
+      end
+      expect(table.keys).to eq(['s1'])
+      expect(table.fetch('s1')[:trace_ids]).to eq(['admitted'])
+    end
+  end
+
   describe 'native model call markers' do
     let(:agenda) { { unresolved_traces: [], contradictions: [], walk_results: [], entropy: {} } }
     let(:limits) { { max_summaries_per_batch: 2, summary_bytes: 128 } }
@@ -114,7 +198,8 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnha
     ).and_return(dream_response(content: 'ITEM: curious | 0.7 | Compare two observations'))
     expect(client.phase_agenda_formation).to eq(agenda_items: 1)
     expect(client.dream_store.agenda.first).to include(
-      type: :curious, weight: 0.7, content: { description: 'Compare two observations', source: :llm }
+      type: :curious, weight: 0.7,
+      content: { description: 'Compare two observations', source: :llm, interpretation: true, source_trace_ids: [], source_paths: [] }
     )
   end
 
@@ -276,7 +361,9 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::LlmEnha
                                  .and_return(dream_response(content: "ITEM: curious | 0.5 | first\nITEM: curious | 0.9 | second"))
     Legion::Settings.with_overlay(extensions: { agentic: { imagination: { dream: { agenda_max_items: 2 } } } }) do
       expect(client.phase_agenda_formation).to eq(agenda_items: 2)
-      expect(client.dream_store.agenda.map { |item| item[:content] }).to eq([{ topic: :existing }, { description: 'first', source: :llm }])
+      expect(client.dream_store.agenda.map { |item| item[:content] }).to eq(
+        [{ topic: :existing }, { description: 'first', source: :llm, interpretation: true, source_trace_ids: [], source_paths: [] }]
+      )
     end
   end
 

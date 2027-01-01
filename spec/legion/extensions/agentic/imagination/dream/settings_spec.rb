@@ -61,7 +61,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination do
   end
 
   it 'uses the configured association depth weight and Apollo promotion threshold' do
-    first = trace.new_trace(type: :episodic, content_payload: 'first')
+    first = trace.new_trace(type: :episodic, content_payload: 'first', unresolved: true)
     last = trace.new_trace(type: :semantic, content_payload: 'last')
     first[:associated_traces] << last[:trace_id]
     store.write_trace(trace: first)
@@ -72,7 +72,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination do
     overrides = { association_depth_weight: 0, promotion_novelty_threshold: 1 }
     data = {}
     Legion::Settings.with_overlay(extensions: { agentic: { imagination: { dream: overrides } } }) do
-      data[:walk_results] = Legion::Extensions::Agentic::Imagination::Dream::Helpers::AssociationWalker.walk(store: store, start_id: first[:trace_id])
+      client.phase_association_walk(data: data, store: store)
       expect(data[:walk_results].first[:novelty_score]).to eq(1)
       expect(client.phase_knowledge_promotion(data: data, store: store)).to eq(promoted: 0)
     end

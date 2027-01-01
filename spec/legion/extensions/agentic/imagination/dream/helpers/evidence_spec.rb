@@ -36,6 +36,36 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidenc
     store.write_trace(trace: helper.new_trace(type: :episodic, content_payload: payload, unresolved: true, emotional_intensity: 0.7, **extra))
   end
 
+  it 'retains each admitted original before equal wording is reduced to one observation' do
+    first = %w[observation original-a revision-1]
+    second = %w[observation original-b revision-1]
+    rows = [trace(id: 'first', content: { text: 'Shared observation', basis: [first] }),
+            trace(id: 'relay', content: { text: 'Shared observation', basis: [first] }, origin: :derived_summary),
+            trace(id: 'second', content: { text: 'Shared observation', basis: [second] })]
+    selection = choose(rows: rows)
+    expect(selection[:evidence].size).to eq(1)
+    expect(selection[:new_evidence_count]).to eq(1)
+    expect(selection[:source_ids]).to eq(%w[first relay second])
+    expect(selection[:source_occurrences]).to eq(rows.map do |row|
+      { field: :observations, text: 'text: Shared observation', trace_ids: [row[:trace_id]], basis: row.dig(:content_payload, :basis) }
+    end)
+    expect(selection[:source_occurrences].flat_map { |row| row[:basis] }.uniq).to eq([first, second])
+    rows.first[:content_payload][:basis].first[2] = 'later-revision'
+    expect(selection[:source_occurrences].first[:basis]).to eq([%w[observation original-a revision-1]])
+  end
+
+  it 'does not retain private or oversized companions of an admitted sentence' do
+    rows = [trace(id: 'admitted', content: 'check this'),
+            trace(id: 'oversized', content: "check#{' ' * 1000}this"),
+            trace(id: 'private', content: 'check this', domain_tags: ['owner:other'])]
+    budget = Legion::JSON.dump({ evidence: [{ kind: :episodic, evidence: 'check this', source_key: 's1' }] }).bytesize
+    with_policy(prompt_bytes: budget, recent_limit: 0) do
+      selected = choose(rows: rows)
+      expect(selected[:source_ids]).to eq(['admitted'])
+      expect(selected[:source_occurrences]).to eq([{ field: :observations, text: 'check this', trace_ids: ['admitted'], basis: [] }])
+    end
+  end
+
   it 'fits both ranked evidence and the final payload when the serializer indents nested values' do
     # Older MultiJson adapters can indent even when given pretty: false.
     allow(described_class).to receive(:json_dump) { |item| Legion::JSON.dump(item, pretty: true) }
@@ -117,7 +147,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidenc
             trace(id: 3, content: 'Check the status of the newest build')]
     with_policy(trace_limit: 3, prompt_bytes: 105) do
       first = described_class.select(traces: rows, unresolved: rows, history: [], now: now, history_ids: %w[1 2 3])
-      expect(first[:source_ids]).to eq(['1'])
+      expect(first[:source_ids]).to eq(%w[1 2])
       expect(first[:before_trace_id]).to eq('3')
       second = described_class.select(traces: rows, unresolved: rows, history: [first.slice(:signatures)], now: now, history_ids: ['3'])
       expect(second[:source_ids]).to eq(['3'])
@@ -211,7 +241,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidenc
     cues = [trace(id: 3, content: { goal: 'next' }, trace_type: :semantic),
             trace(id: 4, content: { goal: 'another goal' * 3 }, trace_type: :semantic, age: 30)]
     history = %w[earliest prior latest].map { |text| { signatures: [], narrative: text } }
-    expected = { evidence: [{ kind: :episodic, evidence: note }], partner_context: ['goal: next'], previous_narrations: %w[prior latest] }
+    expected = { evidence: [{ kind: :episodic, evidence: note, source_key: 's1' }], partner_context: ['goal: next'], previous_narrations: %w[prior latest] }
     budget = Legion::JSON.dump(expected).bytesize
     with_policy(prompt_bytes: budget) do
       selection = choose(rows: rows, context: cues, previous: history)
@@ -230,7 +260,7 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidenc
   it 'keeps oversized observations out of the ranking floor and allows an explicit unlimited budget' do
     large = trace(id: 1, content: '読' * 1000)
     small = trace(id: 2, content: 'intact', age: 100)
-    budget = Legion::JSON.dump({ evidence: [{ kind: :episodic, evidence: 'intact' }] }).bytesize
+    budget = Legion::JSON.dump({ evidence: [{ kind: :episodic, evidence: 'intact', source_key: 's1' }] }).bytesize
     with_policy(prompt_bytes: budget, trace_limit: 1) do
       chosen = choose(rows: [large, small])
       expect(chosen[:evidence].map { |row| row[:trace_id] }).to eq(['2'])
@@ -483,7 +513,8 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidenc
 
       expect(prompts.map(&:first)).to eq(%i[synthesize_agenda narrate_journal] * 3)
       batches = prompts.each_slice(2).map do |(_, agenda), (_, journal_data)|
-        expect(agenda[:evidence]).to eq(journal_data[:evidence])
+        expect(agenda[:evidence].map { |row| row[:source_key] }).to eq(Array.new(agenda[:evidence].size) { |index| "s#{index + 1}" })
+        expect(agenda[:evidence].map { |row| row.except(:source_key) }).to eq(journal_data[:evidence])
         expect([agenda, journal_data].map { |data| Legion::JSON.dump(data).bytesize }).to all(be <= 860_000)
         agenda[:evidence].map { |row| Digest::SHA256.hexdigest(row.fetch(:evidence)) }
       end
@@ -629,9 +660,9 @@ RSpec.describe Legion::Extensions::Agentic::Imagination::Dream::Helpers::Evidenc
       3.times { expect(fresh_client.execute_dream_cycle[:status]).to eq(:completed) }
       expect(prompts.map(&:first)).to eq(%i[synthesize_agenda narrate_journal] * 3)
       first, narration, next_agenda, next_narration, last_agenda = prompts.map(&:last)
-      expect(first[:evidence]).to eq(narration[:evidence])
+      expect(first[:evidence].map { |row| row.except(:source_key) }).to eq(narration[:evidence])
       expect(first[:evidence] & next_agenda[:evidence]).to be_empty
-      expect(next_agenda[:evidence]).to eq(next_narration[:evidence])
+      expect(next_agenda[:evidence].map { |row| row.except(:source_key) }).to eq(next_narration[:evidence])
       expect(first[:partner_context].first).to include('Verify the changed schema')
       expect(narration[:proposed_checks].first.dig(:proposal, :description)).to eq('Compare the two readings')
       expect(next_agenda[:previous_narrations]).to eq(['Reflection 2'])

@@ -45,7 +45,7 @@ module Legion
                   chosen, oversized = select_records(traces: traces, open_ids: open_ids, cues: cues, seen: seen, config: config, now: now, backlog: backlog)
                   narratives, signatures = narration_context(history: history, limit: config[:history_limit])
                   groups = { evidence: chosen, partner_context: interests, previous_narrations: narratives }
-                  packed = pack(groups: groups, budget: config[:prompt_bytes], lock_evidence: false, ranked: true) { |row| row[:bytes] }
+                  packed = pack(groups: groups, budget: config[:prompt_bytes], lock_evidence: false, ranked: true, source_table: {})
                   selection = admitted_selection(packed: packed || {}, open_ids: open_ids, seen: seen, history: history, signals: signals)
                   selection[:narration_signatures] = signatures
                   selection[:before_trace_id] = first_omission(backlog: backlog, signatures: selection[:signatures])
@@ -66,6 +66,49 @@ module Legion
                   return unless text.is_a?(String) && text.valid_encoding? && !text.empty? && (text.encoding == Encoding::UTF_8 || text.ascii_only?)
 
                   { kind: trace[:trace_type], evidence: text }
+                end
+
+                # Original references are never made from a sentence, dream,
+                # relay or later reinforcement time.
+                def source_occurrence(trace:, text: nil, **)
+                  projection = observation(trace: trace)
+                  return unless projection && trace[:trace_id]
+
+                  { field: :observations, text: (text || projection.fetch(:evidence)).dup,
+                    trace_ids: [trace.fetch(:trace_id).dup], basis: source_basis(trace: trace) }
+                end
+
+                def source_basis(trace:, **)
+                  payload = trace[:content_payload]
+                  basis = payload[:basis] || payload['basis'] if payload.is_a?(Hash)
+                  return [] unless valid_basis?(basis: basis)
+
+                  basis.map { |tuple| tuple.map(&:dup) }
+                end
+
+                def valid_basis?(basis:, **)
+                  basis.is_a?(Array) && basis.all? do |tuple|
+                    tuple.is_a?(Array) && tuple.size == 3 && tuple.zip([64, 320, 320]).all? do |value, maximum|
+                      value.is_a?(String) && value.valid_encoding? && (value.encoding == Encoding::UTF_8 || value.ascii_only?) &&
+                        !value.strip.empty? && value.bytesize <= maximum && !value.match?(/[[:cntrl:]]/)
+                    end
+                  end
+                end
+
+                def source_lineage(occurrences:, paths: [], **)
+                  rows = Array(occurrences)
+                  result = { source_trace_ids: rows.flat_map { |row| row.fetch(:trace_ids) }.uniq, source_paths: paths }
+                  basis = rows.flat_map { |row| row.fetch(:basis) }.uniq
+                  if rows.any? && rows.all? { |row| row[:basis].any? && valid_basis?(basis: row[:basis]) } && basis.size <= 6
+                    result[:basis] = basis.map { |tuple| tuple.map(&:dup) }
+                  end
+                  result
+                end
+
+                def current_sources?(occurrences:, traces:, **)
+                  return false if Array(occurrences).empty? || traces.any?(&:nil?)
+
+                  occurrences == traces.map { |trace| source_occurrence(trace: trace) }
                 end
 
                 # A proposed check is never an observation, even when Memory
@@ -182,35 +225,49 @@ module Legion
 
                 # Selection shares space with recent history. Both requests keep
                 # those observations and cues ahead of any later phase outputs.
-                def pack(groups:, budget:, lock_evidence: true, ranked: false, capacities: {}, **)
-                  return whole_groups(groups: groups, capacities: capacities) if budget.nil?
-                  return if budget < 2
+                def pack(groups:, budget:, lock_evidence: true, ranked: false, capacities: {}, sources: {}, source_table: nil, **, &measure)
+                  return whole_groups(groups: groups, capacities: capacities) if budget.nil? && source_table.nil?
+                  return if budget && budget < 2
 
-                  remaining = budget - 2 # outer braces
+                  remaining = budget ? budget - 2 : Float::INFINITY # outer braces
                   packed = {}
                   # A single digit and two brackets occupy three bytes in
                   # compact JSON. Some adapters also add layout at each depth.
-                  measured = {} if json_dump([0]).bytesize > 3
+                  measured = {} if budget && json_dump([0]).bytesize > 3
                   packing_order(groups: groups, lock_evidence: lock_evidence).each do |batch|
                     each_candidate(groups: batch, packed: packed, capacities: capacities) do |key, row|
-                      size = key == :evidence && block_given? ? yield(row) : json_dump(row).bytesize
-                      size += group_bytes(key: key) unless packed.key?(key)
-                      size += 1 unless packed.empty? # comma between groups or array items
+                      candidate, source, label = packing_candidate(row: row, key: key, ranked: ranked, sources: sources, source_table: source_table)
+                      size = packing_size(row: candidate, key: key, ranked: ranked, packed: packed, labelled: !label.nil?, &measure)
                       next if size > remaining
 
                       if measured
-                        candidate = projected_payload(groups: measured, key: key, row: row, ranked: ranked)
-                        next if json_dump(candidate).bytesize > budget
+                        projection = projected_payload(groups: measured, key: key, row: candidate, ranked: ranked)
+                        next if json_dump(projection).bytesize > budget
 
-                        measured = candidate
+                        measured = projection
                       end
 
-                      (packed[key] ||= []) << row
+                      (packed[key] ||= []) << candidate
+                      source_table[label] = source if label
                       remaining -= size
                     end
                   end
                   packed[:previous_narrations]&.reverse!
                   packed
+                end
+
+                def packing_candidate(row:, key:, ranked:, sources:, source_table:, **)
+                  source = source_table && (ranked && key == :evidence ? {} : sources[row])
+                  label = source ? "s#{source_table.size + 1}" : nil
+                  [label ? row.merge(source_key: label) : row, source, label]
+                end
+
+                def packing_size(row:, key:, ranked:, packed:, labelled:, **, &measure)
+                  value = packed_value(row: row, ranked: ranked && key == :evidence)
+                  size = key == :evidence && measure && !labelled ? yield(row) : json_dump(value).bytesize
+                  size += group_bytes(key: key) unless packed.key?(key)
+                  size += 1 unless packed.empty? # comma between groups or array items
+                  size
                 end
 
                 # Settings can change between the agenda and journal calls.
@@ -375,6 +432,9 @@ module Legion
                   signatures = admitted.map { |row| row[:signature] }
                   signatures.concat(partners.map { |text| Digest::SHA256.hexdigest(normalize(text: text)) }).uniq!
                   new_count = signatures.count { |key| !seen.key?(key) }
+                  occurrences = admitted.flat_map do |row|
+                    row.fetch(:occurrences).map { |occurrence| occurrence.merge(text: row.dig(:trace, :content_payload)) }
+                  end
                   log.debug do
                     prior = history.reverse_each.map { |entry| entry[:narrative] }
                     offsets = Array(packed[:previous_narrations]).map { |text| prior.index(text) + 1 }
@@ -383,7 +443,8 @@ module Legion
                   end
                   {
                     evidence:            selected,
-                    source_ids:          selected.map { |trace| trace[:trace_id] } | partners.filter_map { |text| signals.fetch(text).last },
+                    source_ids:          occurrences.flat_map { |row| row[:trace_ids] }.uniq | partners.filter_map { |text| signals.fetch(text).last },
+                    source_occurrences:  occurrences,
                     unresolved_traces:   selected.select { |trace| open_ids.include?(trace[:trace_id]) },
                     signatures:          signatures,
                     partner_context:     partners,
@@ -399,8 +460,15 @@ module Legion
                 # The selection pass retains ranking data locally. Only the
                 # corresponding observation appears in the serialized prompt.
                 def projected_payload(groups:, key:, row:, ranked:, **)
-                  value = ranked && key == :evidence ? observation(trace: row.fetch(:trace)) : row
+                  value = packed_value(row: row, ranked: ranked && key == :evidence)
                   groups.merge(key => Array(groups[key]) + [value])
+                end
+
+                def packed_value(row:, ranked:, **)
+                  return row unless ranked
+
+                  value = observation(trace: row.fetch(:trace))
+                  row[:source_key] ? value.merge(source_key: row[:source_key]) : value
                 end
 
                 def packing_order(groups:, lock_evidence:, **)
@@ -458,14 +526,17 @@ module Legion
 
                   ordered = ranked_candidates(traces: traces, open_ids: open_ids, cues: cues, config: config, now: now)
                   chosen = {}
+                  occurrences = Hash.new { |index, key| index[key] = [] }
+                  encounter = traces.each_with_index.to_h { |trace, index| [trace[:trace_id], index] }
                   excerpts = {}
                   floor = nil
                   oversized = false
                   budget = config[:prompt_bytes]
                   capacity = budget - group_bytes(key: :evidence) - 2 if budget
                   ordered.reverse_each do |bound, trace|
-                    break if backlog.empty? && floor && (bound <=> floor) <= 0
                     break if Legion::Settings[:client][:shutting_down]
+
+                    next unless ranked_or_companion?(trace: trace, bound: bound, floor: floor, backlog: backlog, chosen: chosen, config: config)
 
                     row = score_candidate(trace: trace, age: -bound[2], cues: cues, seen: seen, config: config, excerpts: excerpts)
                     next unless row
@@ -476,11 +547,22 @@ module Legion
                     end
 
                     id = trace[:trace_id]
+                    occurrences[row[:signature]] << source_occurrence(trace: trace)
                     backlog[id] = row if backlog.key?(id) && !seen.key?(row[:signature])
                     floor = retain!(chosen: chosen, row: row, limit: limit, floor: floor)
                   end
                   log.debug { "action=rank_evidence candidates=#{ordered.size} unique=#{chosen.size} limit=#{limit} oversized=#{oversized}" }
-                  [ranked_batch(chosen: chosen, seen: seen, config: config, backlog: backlog), oversized]
+                  rows = ranked_batch(chosen: chosen, seen: seen, config: config, backlog: backlog)
+                  rows.each do |row|
+                    row[:occurrences] = occurrences.fetch(row[:signature]).compact.uniq.sort_by { |item| encounter.fetch(item[:trace_ids].first) }
+                  end
+                  [rows, oversized]
+                end
+
+                def ranked_or_companion?(trace:, bound:, floor:, backlog:, chosen:, config:, **)
+                  return true unless backlog.empty? && floor && (bound <=> floor) <= 0
+
+                  companion_candidate?(text: excerpt(trace: trace, limit: config[:trace_bytes]), chosen: chosen)
                 end
 
                 # An oversized row must never establish the ranking floor
@@ -488,7 +570,7 @@ module Legion
                 def fits?(row:, capacity:, **)
                   return true unless capacity
 
-                  row[:bytes] = json_dump(observation(trace: row[:trace])).bytesize
+                  row[:bytes] = json_dump(observation(trace: row[:trace]).merge(source_key: 's1')).bytesize
                   row[:bytes] <= capacity
                 end
 
@@ -529,15 +611,30 @@ module Legion
                   # Cues are constant for this selection. Only reuse text-derived
                   # values after visibility checks, never the rank or trace ID.
                   key = [text.encoding, text]
-                  signature, overlap = excerpts.fetch(key) do
+                  signature, overlap, normalized = excerpts.fetch(key) do
                     normalized = normalize(text: text)
                     match = (terms(text: normalized) & cues).size.fdiv(cues.size) unless cues.empty?
                     excerpts.shift if excerpts.size >= config[:trace_limit]
-                    excerpts[key] = [Digest::SHA256.hexdigest(normalized), match]
+                    excerpts[key] = [Digest::SHA256.hexdigest(normalized), match, normalized]
                   end
                   score = rank(trace: trace, age: age, overlap: overlap, seen: seen.fetch(signature, 0.0), config: config)
                   sample = trace.slice(:trace_id, :trace_type, :strength, :emotional_valence, :emotional_intensity, :confidence)
-                  { rank: score, trace: sample.merge(content_payload: text), signature: signature }
+                  { rank: score, trace: sample.merge(content_payload: text), signature: signature, normalized: normalized }
+                end
+
+                # Once the ranking floor is final, only companions can matter.
+                # ASCII candidates can be rejected by an exact literal pattern;
+                # Unicode retains the full normalization path.
+                def companion_candidate?(text:, chosen:, **)
+                  return false unless text
+                  return true unless text.ascii_only? && chosen.values.all? { |row| row[:normalized].ascii_only? }
+
+                  chosen.each_value.any? do |row|
+                    row[:companion_pattern] ||= Regexp.new("\\A[ \\t\\n\\v\\f\\r]*#{row[:normalized].split.map do |part|
+                      Regexp.escape(part)
+                    end.join('[ \\t\\n\\v\\f\\r]+')}[ \\t\\n\\v\\f\\r]*\\z", Regexp::IGNORECASE)
+                    row[:companion_pattern].match?(text)
+                  end
                 end
 
                 def retain!(chosen:, row:, limit:, floor:, **)
